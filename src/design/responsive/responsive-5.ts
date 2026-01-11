@@ -168,7 +168,9 @@ const objProxy = createProxy(obj)
 
 // --------------------分割--------------------------
 
-
+/**
+ * 两个副作用函数，互相修改对方依赖的数据
+ */
 function effect() {
     console.log('objProxy id is', objProxy.id)
     objProxy.age++
