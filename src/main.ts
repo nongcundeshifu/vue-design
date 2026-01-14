@@ -11,7 +11,13 @@ import App from './App.vue'
 // import './design/responsive/responsive-6.ts'
 // import './design/responsive/responsive-7.ts'
 // import './design/responsive/responsive-8.ts'
-import './design/responsive/responsive-9.ts'
+// import './design/responsive/responsive-9.ts'
+
+// import './design/responsiveObjects/responsive-object-1.ts'
+// import './design/responsiveObjects/responsive-object-2.ts'
+// import './design/responsiveObjects/responsive-object-3.ts'
+// import './design/responsiveObjects/responsive-object-4.ts'
+import './design/responsiveObjects/responsive-object-5.ts'
 
 createApp(App).mount('#app')
 
