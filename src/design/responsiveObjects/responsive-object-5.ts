@@ -16,6 +16,8 @@ type FlushType = 'pre' | 'post' | 'sync'
  *     key2: Set [ effectFn1, effectFn2 ]
  *   }
  * }
+ * 这里的依赖清除，还需要更加严谨，尤其是target为map时，key可以是任意值，一般情况下的weakMap可以清除，不过全局对象时貌似不一定，需要手动清理（通过停止watchEffect）
+ *
  */
 const bucket = new WeakMap<Record<string | symbol, any>, Map<string | symbol, Set<EffectFn>>>()
 
@@ -32,6 +34,10 @@ let shouldTrack = true
  * 由于ownKeys的代理钩子没有key，所以需要一个特殊的key来进行区分，其代表迭代的依赖收集
  */
 const ITERATE_KEY = Symbol('ITERATE_KEY')
+/**
+ * 当map使用keys方法时，触发的的副作用函数依赖收集key
+ */
+const MAP_KEY_ITERATE_KEY = Symbol('MAP_KEY_ITERATE_KEY')
 
 // 代码抽离：追踪和关联响应式对象的副作用函数，依赖收集
 function track<T extends Record<string | symbol, any>>(target: T, key: string | symbol) {
@@ -80,14 +86,24 @@ function trigger<T extends Record<string | symbol, any>>(target: T, key: string 
 
     /**
      * 处理新增和删除属性时，触发迭代相关的副作用函数
+     * 处理Map的forEach方法，这种情况下，即使是set类型，也应该触发迭代的副作用函数（当后续ref实现后，可能让ref类型来触发依赖收集比较合适）目前是一把梭，即使副作用函数没有使用value也会更新
      */
-    if (type === 'ADD' || type === 'DELETE') {
+    if (type === 'ADD' || type === 'DELETE' || (target instanceof Map && type === 'SET')) {
         iterateKeySet?.forEach(fn => {
             if (!activeEffectStack.includes(fn)) {
                 effectToRun.add(fn)
             }
         })
     }
+    if (type === 'ADD' || type === 'DELETE' && (target instanceof Map)) {
+        const iterateMapKeySet = bucket.get(target)?.get(MAP_KEY_ITERATE_KEY)
+        iterateMapKeySet?.forEach(fn => {
+            if (!activeEffectStack.includes(fn)) {
+                effectToRun.add(fn)
+            }
+        })
+    }
+
 
     /**
      * 处理数组相关的length更新
@@ -158,12 +174,20 @@ const Reactive_Flag = Symbol('__v_isReactive')
  */
 function isReactive(obj: any): boolean {
 
-    if (obj === null || obj === undefined) {
+    if (obj === null || obj === undefined || Object.prototype.toString.call(obj) !== '[object Object]') {
         return false
     }
     return !!Reflect.get(obj, Reactive_Flag)
-
 }
+
+/**
+ * 判断某个值是否可以被代理
+ */
+function canBeProxy(obj: any): obj is object {
+    return typeof obj === 'object' && obj !== null
+}
+
+
 
 
 /**
@@ -172,7 +196,8 @@ function isReactive(obj: any): boolean {
 const RAW_KEY = Symbol('RAW_KEY')
 
 /**
- * 缓存已经创建的响应式代理对象，避免重复创建
+ * 缓存已经创建的响应式代理对象，避免重复创建。书中用的是Map，这里用WeakMap是否合适？原始对象不存在了，那么其代理对象还有必要存在吗？
+ * 我觉得是合理的，不使用map，则需要处理代理对象的回收，而原始对象和代理对象只要未被垃圾回收（代理对象本身有闭包引用了原始对象），那么就可以继续使用代理对象
  * key：原始对象，value：代理对象
  */
 const reactiveMap = new WeakMap<Object, Object>()
@@ -221,10 +246,14 @@ const arrayInstrumentations = {
  * 创建响应式代理对象
  * isShallow：是否是浅响应式对象，仅第一层属性是响应式的
  */
-function createReactive<T extends Object>(obj: T, options?: {
+function createReactive<T extends object>(obj: T, options?: {
     shallow?: boolean,
     readOnly?: boolean,
 }): T {
+
+    if (obj instanceof Set || obj instanceof Map) {
+        return createReactiveSet(obj)
+    }
 
     const { shallow = false, readOnly = false } = options || {}
 
@@ -252,6 +281,20 @@ function createReactive<T extends Object>(obj: T, options?: {
             }
 
             /**
+             * 处理Set中的属性
+             */
+            const isSet = target instanceof Set
+
+            if (isSet) {
+                if (key === 'add') {
+                    return function (value: any) {
+                        return target.add(value)
+                    }
+                }
+
+            }
+
+            /**
              * 处理自定义的数组原生方法
              */
             if (Array.isArray(target)) {
@@ -260,22 +303,27 @@ function createReactive<T extends Object>(obj: T, options?: {
                 }
             }
 
+
+
             /**
              * 非只读时，进行依赖收集
-             * 需要处理内部的方法或者symbol等
              */
-            if (!readOnly && typeof key !== 'symbol') {
+            if (!readOnly) {
                 track(target, key);
             }
 
-            let value = Reflect.get(target, key, receiver)
+            /**
+             * 由于Set的getter属性（例如size属性），其内部会做严格判断，故无法使用代理对象作为this来调用
+             */
+            const reflectReceiver = isSet ? target : receiver
+            let value = Reflect.get(target, key, reflectReceiver)
 
 
             if (shallow) {
                 return value
             }
 
-            if (typeof value === 'object' && value !== null) {
+            if (canBeProxy(value)) {
                 // 深层次响应式处理
                 return createReactive(value, {
                     readOnly,
@@ -356,6 +404,245 @@ function createReactive<T extends Object>(obj: T, options?: {
     reactiveMap.set(obj, proxy)
     return proxy
 }
+
+/**
+ * 处理Map和set的迭代器entries方法
+ */
+const mutableInstrumentationsIterator = function (this: any) {
+    const target = this[RAW_KEY]
+
+    const iterator = target[Symbol.iterator]()
+
+    track(target, ITERATE_KEY);
+
+    return {
+        next(...args: any[]) {
+
+            const { value, done } = iterator.next(...args)
+            const isSet = target instanceof Set
+            /**
+             * set和map的迭代器对象返回不一样
+             */
+            const returnValue = value ?
+                (isSet ?
+                    canBeProxy(value[0]) ? createReactive(value[0]) : value[0]
+                        : [canBeProxy(value[0]) ? createReactive(value[0]) : value[0], canBeProxy(value[1]) ? createReactive(value[1])
+                            : value[1]])
+                : value
+
+            return {
+                value: returnValue,
+                done,
+            }
+        },
+        [Symbol.iterator]() {
+            return this
+        },
+    }
+}
+
+/**
+ * 定义需要自定义Set方法的对象
+ * ['add', 'clear', 'delete', 'forEach', 'has', 'values', 'entries', 'keys', Symbol.iterator]
+ */
+const mutableInstrumentations: any = {
+
+    // ------------set专属-----------
+    add(value: any) {
+        const target = this[RAW_KEY]
+        const has = target.has(value)
+        const res = target.add(value)
+        if (!has) {
+            // 这里的value其实可以被忽略，重点是用ADD触发ITERATE_KEY
+            trigger(target, value, 'ADD')
+        }
+        return res
+    },
+
+    // ------------map专有-----------
+    /**
+     * set可以更新，也可以添加
+     */
+    set(key: any, value: any) {
+        const target = this[RAW_KEY]
+        const has = target.has(key)
+        const oldValue = target.get(key)
+        /**
+         * 处理值设置时，原始数据污染问题。
+         */
+        target.set(key, isReactive(value) ? value[RAW_KEY] : value)
+        if (!has) {
+            trigger(target, key, 'ADD')
+        }
+        else if(oldValue !== value && (value === value || oldValue === oldValue)) {
+            trigger(target, key, 'SET')
+        }
+        return target
+    },
+    /**
+     * 这里只针对key进行依赖收集
+     */
+    get(key: any) {
+        const target = this[RAW_KEY]
+        /**
+         * 这里使用key，因为他和对象类型，可以基于key来做依赖收集
+         */
+        track(target, key);
+        const value = target.get(key)
+        /**
+         * 如果要实现浅代理，则不需要这一步，不过需要透传参数进行判断，可能还需要包一层
+         */
+        if (canBeProxy(value)) {
+            return createReactive(value)
+        }
+        return value
+    },
+
+
+    // ------------通用-----------
+    delete(key: any) {
+        const target = this[RAW_KEY]
+        const res = target.delete(key)
+        if (res) {
+            trigger(target, key, 'ADD')
+        }
+        return res
+    },
+    clear() {
+        const target = this[RAW_KEY]
+        const size = target.size
+        target.clear()
+        if (size !== 0) {
+            trigger(target, '', 'ADD')
+        }
+    },
+    /**
+     * 对于set和map来说，这里触发的是所有值的迭代依赖更新
+     */
+    has(key: any) {
+        const target = this[RAW_KEY]
+        track(target, ITERATE_KEY);
+        return target.has(key)
+    },
+    forEach(callback: (value: any, key: any, map: Set<any> | Map<any, any>) => void, thisArg?: any) {
+        const target = this[RAW_KEY]
+        /**
+         * 这里将视为迭代的依赖，而不是某个具体的值，这在set中是合理的，但是map中则不行，因为map有key和value，如果map某个键的值变化了，理论上也需要更新
+         */
+        track(target, ITERATE_KEY);
+
+        const isSet = target instanceof Set
+
+        /**
+         * 需要处理传递给callback的数据是一个响应式的对象
+         */
+        return target.forEach((value: any, key: any) => {
+            const callbackValue = canBeProxy(value) ? createReactive(value) : value
+            const callbackKey = canBeProxy(key) ? createReactive(key) : key
+            return callback.call(thisArg, callbackValue, isSet ? callbackValue : callbackKey, this)
+        })
+    },
+    // ------------下面是迭代器方法:entries\keys\values-----------
+    [Symbol.iterator]: mutableInstrumentationsIterator,
+    entries: mutableInstrumentationsIterator,
+    /**
+     * 这里需要特殊处理，当用户使用keys时，其默认行为是只关心key，和其他的迭代方法不一样，所以在触发trigger的SET类型时，不需要触发ITERATE_KEY
+     * 所以这里用一个单独的key
+     */
+    keys() {
+        const target = this[RAW_KEY]
+
+        const iterator = target.keys()
+
+        track(target, MAP_KEY_ITERATE_KEY);
+
+        return {
+            next(...args: any[]) {
+
+                const { value, done } = iterator.next(...args)
+
+                return {
+                    value: value ? canBeProxy(value) ? createReactive(value) : value : value,
+                    done,
+                }
+            },
+            [Symbol.iterator]() {
+                return this
+            },
+        }
+    },
+    values() {
+        const target = this[RAW_KEY]
+
+        const iterator = target.values()
+
+        track(target, ITERATE_KEY);
+
+        return {
+            next(...args: any[]) {
+
+                const { value, done } = iterator.next(...args)
+
+                return {
+                    value: value ? canBeProxy(value) ? createReactive(value) : value : value,
+                    done,
+                }
+            },
+            [Symbol.iterator]() {
+                return this
+            },
+        }
+    },
+
+}
+
+/**
+ * 代理集合：set和map
+ * 注意：这里先不考虑在set对象上添加自定义属性的响应式代理
+ * 这里未处理只读的情况，后续可以考虑
+ */
+function createReactiveSet<T extends (Set<any> | Map<any, any>)>(set: T): T {
+
+    /**
+     * 如果已经是响应式对象，则直接返回，防止嵌套代理
+     */
+    if (isReactive(set)) {
+        return set
+    }
+
+    if (reactiveMap.has(set)) {
+        return reactiveMap.get(set) as T
+    }
+
+    const proxy = new Proxy<T>(set, {
+        /**
+         * 处理属性访问的响应式依赖收集
+         */
+        get(target, key) {
+            if (key === RAW_KEY) {
+                return target
+            }
+            if (key === Reactive_Flag) {
+                return true
+            }
+
+            if (key === 'size') {
+                /**
+                 * 这里视为迭代的副作用依赖，方便在触发更新时服用之前的逻辑
+                 */
+                track(target, ITERATE_KEY);
+                /**
+                 * 由于Set的getter属性（例如size属性），其内部会做严格判断，故无法使用代理对象作为this来调用
+                 */
+                return Reflect.get(target, key, target)
+            }
+            return mutableInstrumentations[key]
+        },
+    })
+    reactiveMap.set(set, proxy)
+    return proxy
+}
+
 
 /**
  * 创建深响应式对象
@@ -651,22 +938,194 @@ export function watch(source: any, fn: EffectFn, options?: {
 
 // --------------------Set和Map响应式的依赖收集--------------------------
 
-const obj = new Set<number>()
+// const obj = new Set<number>([1, 2])
+//
+// const objProxy = reactive(obj)
+
+// /**
+//  * set响应式代理，size等getter属性代理
+//  */
+// watchEffect(() => {
+//
+//     console.log('objProxy的size', objProxy.size)
+//
+// })
+//
+// /**
+//  * set响应式代理，has的依赖追踪和更新
+//  */
+// watchEffect(() => {
+//
+//     console.log('objProxy的has(1)', objProxy.has(1))
+//
+// })
+
+// /**
+//  * set响应式代理，迭代函数forEach
+//  */
+// watchEffect(() => {
+//     console.log('set的迭代函数forEach')
+//     objProxy.forEach((value) => {
+//         console.log('set forEach value', value)
+//     })
+//
+// })
+
+// /**
+//  * set响应式代理，迭代函数values
+//  */
+// watchEffect(() => {
+//
+//     console.log('set的迭代函数values()')
+//     const values = objProxy.values()
+//     for (const value of values) {
+//         console.log('value', value)
+//     }
+//
+// })
+
+// /**
+//  * set响应式代理，for of循环
+//  */
+// watchEffect(() => {
+//
+//     console.log('set的for of循环')
+//     for (const value of objProxy) {
+//         console.log('value', value)
+//     }
+//
+// })
+
+
+// // --------------------处理原始数据污染--------------------------
+//
+// const obj = new Map<any, any>([['name', 'obj']])
+//
+// const objProxy = reactive(obj)
+//
+// const p1 = reactive(new Map([['name', 'p1']]))
+//
+// // 此时会为obj原始对象添加一个p1的key，其值为一个原始map值
+// objProxy.set('p1', p1)
+//
+// /**
+//  * 通过原始值的get时，访问到了一个响应式对象，此时副作用函数进行了响应式依赖收集
+//  */
+// watchEffect(() => {
+//
+//     console.log('p1 size', obj.get('p1').size)
+//
+// })
+//
+// // 使用原始数据修改为p1添加键值对，期望此时副作用不要重新执行
+// setTimeout(() => {
+//     console.log('为p1这个map添加pId属性')
+//     obj.get('p1').set('pId', 100)
+// }, 5000)
+
+// // --------------------嵌套的map和set--------------------------
+
+// const obj = new Set<number>([1, 2])
+//
+// const objProxy = reactive(new Map([['mySet', obj]]))
+//
+// /**
+//  * 迭代map的forEach
+//  */
+// watchEffect(() => {
+//     console.log('set的迭代函数forEach')
+//     objProxy.forEach((value) => {
+//         console.log('set size', value.size)
+//     })
+// })
+//
+// setTimeout(() => {
+//     console.log('从set中删除1')
+//     objProxy.get('mySet')?.delete(1)
+// }, 5000)
+
+// // --------------------嵌套的map和set--------------------------
+//
+// const obj = new Map([['key1', 'value1'], ['key2', 'value2']])
+//
+// const objProxy = reactive(obj)
+//
+// /**
+//  * 迭代map的forEach
+//  */
+// watchEffect(() => {
+//     console.log('set的迭代函数forEach')
+//     objProxy.forEach((value, key) => {
+//         console.log('value', value, 'key', key)
+//     })
+// })
+//
+// setTimeout(() => {
+//     console.log('更新map的值')
+//     objProxy.set('key1', 'newValue1')
+// }, 5000)
+
+// // --------------------嵌套的for...of和entries--------------------------
+//
+// const obj = new Map([['set', new Set([1])]])
+//
+// const objProxy = reactive(obj)
+//
+// /**
+//  * for...of
+//  */
+// watchEffect(() => {
+//     console.log('map嵌套set的for...of')
+//     for (const [key, value] of objProxy) {
+//         console.log('key', key, 'set size', value.size)
+//     }
+// })
+//
+// /**
+//  * entries
+//  */
+// watchEffect(() => {
+//     console.log('map嵌套set的entries')
+//     const entries = objProxy.entries()
+//     for (const [key, value] of entries) {
+//         console.log('key', key, 'set size', value.size)
+//     }
+// })
+//
+//
+// setTimeout(() => {
+//     console.log('添加map的值')
+//     objProxy.set('set2', new Set([10, 20]))
+// }, 5000)
+//
+
+
+// --------------------嵌套的keys和values方法--------------------------
+
+const obj = new Map([['name', 'obj']])
 
 const objProxy = reactive(obj)
 
-
 /**
- * set响应式代理
+ * keys
  */
 watchEffect(() => {
-
-    console.log('set值')
-
-    for (const value of objProxy) {
-        console.log('set value', value)
+    console.log('map的keys')
+    const keys = objProxy.keys()
+    for (const key of keys) {
+        console.log('key', key)
     }
+})
 
+/**
+ * values
+ */
+watchEffect(() => {
+    console.log('map的values')
+    const values = objProxy.values()
+    for (const key of values) {
+        console.log('value', key)
+    }
 })
 
 

@@ -2,6 +2,9 @@ import { createApp } from 'vue'
 import './style.css'
 import App from './App.vue'
 
+// proxy测试
+// import './proxy/proxy1.ts'
+
 // js测试
 // import './design/responsive/responsive-0.ts'
 // import './design/responsive/responsive-1.ts'
