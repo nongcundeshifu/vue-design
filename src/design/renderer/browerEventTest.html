@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>浏览器的事件和宏任务、微任务验证</title>
+</head>
+<body>
+
+<div id="div1" style="width: 200px; height: 200px; background: gray;">
+    div1
+    <div id="div2" style="width: 100px; height: 100px; background: lightgray;">
+        div2
+    </div>
+</div>
+
+<script>
+
+// const div1 = document.getElementById('div1');
+// const div2 = document.getElementById('div2');
+//
+// const div1Fn = () => {
+//     console.log('div1 click listener');
+// }
+// div1.addEventListener('click', div1Fn)
+// const div2Fn = () => {
+//     console.log('div2 click listener');
+//     Promise.resolve().then(() => {
+//         console.log('div2 promise then，会在div1 click listener之前执行');
+//     })
+//     setTimeout(() => {
+//         console.log('div2 setTimeout，会在div1 click listener之后执行');
+//     }, 0)
+// }
+// div2.addEventListener('click', div2Fn)
+
+// 打印
+// div2 click listener
+// div2 promise then，会在div1 click listener之前执行
+// div1 click listener
+// div2 setTimeout，会在div1 click listener之后执行
+
+
+// -------分割线--------
+
+const div1 = document.getElementById('div1');
+const div2 = document.getElementById('div2');
+
+const div1Fn = () => {
+    console.log('div1 click listener');
+    Promise.resolve().then(() => {
+        console.log('div1 promise then');
+    })
+}
+div1.addEventListener('click', div1Fn)
+const div2Fn = () => {
+    console.log('div2 click listener');
+    // 移除div1的事件监听器，后续div1的事件则不会被执行
+    // div1.removeEventListener('click', div1Fn)
+    Promise.resolve().then(() => {
+        console.log('div2 promise then，会在div1 click listener之前执行');
+    })
+    setTimeout(() => {
+        console.log('div2 click listener，setTimeout 100ms后执行');
+    }, 0)
+    const now = Date.now()
+    console.log('div2 click listener，阻塞5秒-开始');
+    while (true) {
+        // 阻塞5秒
+        if (Date.now() - now > 5000) {
+            break
+        }
+    }
+    console.log('div2 click listener，阻塞5秒后执行');
+}
+div2.addEventListener('click', div2Fn)
+setTimeout(() => {
+    console.log('setTimeout 3000ms后执行');
+}, 3000)
+
+// 输出
+// div2 click listener
+// div2 click listener，阻塞5秒-开始
+// div2 click listener，阻塞5秒后执行
+// div1 click listener
+// div2 click listener，setTimeout 100ms后执行
+// setTimeout 3000ms后执行
+
+</script>
+
+
+</body>
+</html>

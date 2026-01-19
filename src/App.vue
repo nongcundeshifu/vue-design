@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import HelloWorld from './components/HelloWorld.vue'
+import Renderer1 from "./components/Renderer-1.vue";
+import {ref} from "vue";
+
+const text = ref('hello world')
+
 </script>
 
 <template>
@@ -12,6 +17,10 @@ import HelloWorld from './components/HelloWorld.vue'
     </a>
   </div>
   <HelloWorld msg="Vite + Vue" />
+    <input
+        :value="text"
+        @input="event => text = event.target.value">
+    <Renderer1 />
 </template>
 
 <style scoped>

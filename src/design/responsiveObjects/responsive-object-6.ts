@@ -742,7 +742,7 @@ const REF_FLAG = '__v_isRef'
 /**
  * 使用ref创建原始值
  */
-function ref<T extends any>(value: T) {
+export function ref<T extends any>(value: T) {
     return createRef(value)
 }
 /**
@@ -902,7 +902,7 @@ function effect(fn: (...data: any[]) => any, options?: {
     return effectFn
 }
 
-function watchEffect(fn: (...data: any[]) => any, options?: {
+export function watchEffect(fn: (...data: any[]) => any, options?: {
     flush?: FlushType,
 }) {
     options = options || {}
@@ -1198,29 +1198,29 @@ export function watch(source: any, fn: EffectFn, options?: {
 
 // --------------------ref作为响应式对象属性时的解包-数组不解包--------------------------
 
-const refName = ref('obj')
-
-const obj = [refName]
-
-const objProxy: any = reactive(obj)
-
-watchEffect(() => {
-    console.log('数组不解包, objProxy[0].name', objProxy[0].value)
-})
-
-
-setTimeout(() => {
-    console.log('---修改objProxy[0].name---')
-    objProxy[0].value = 'obj-update'
-}, 3000)
-
-setTimeout(() => {
-    console.log('---修改refName---')
-    refName.value = 'obj-update-2'
-}, 5000)
+// const refName = ref('obj')
+//
+// const obj = [refName]
+//
+// const objProxy: any = reactive(obj)
+//
+// watchEffect(() => {
+//     console.log('数组不解包, objProxy[0].name', objProxy[0].value)
+// })
+//
+//
+// setTimeout(() => {
+//     console.log('---修改objProxy[0].name---')
+//     objProxy[0].value = 'obj-update'
+// }, 3000)
+//
+// setTimeout(() => {
+//     console.log('---修改refName---')
+//     refName.value = 'obj-update-2'
+// }, 5000)
 
 // ----------------------------------------------
 
-Reflect.set(window, 'objProxy', objProxy)
+// Reflect.set(window, 'objProxy', objProxy)
 
 
