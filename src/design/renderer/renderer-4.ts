@@ -535,35 +535,35 @@ function createRenderer(options: {
             }
 
             if (move) {
+                /**
+                 * 找到source的最长递增子序列
+                 */
+                const lisSource = lis(source)
 
+                /**
+                 * 移动节点
+                 * 使用两个索引，代表lisSource和source数组
+                 * 前从后向前遍历，这样可以减少找到插入元素锚点的复杂度(因为只需要找到它的下一个节点即可）
+                 * 且两个索引前进时，如果相等，则表明其在最长递增子序列中，无需移动，两个索引都前进
+                 */
+                let lisEndIdx = lisSource.length - 1
+                let sourceEndIdx = source.length - 1
+                for (let i = sourceEndIdx; i >= 0; i--) {
+                    const v = source[i]!
+                    if (v === -1) {
+                        // 新增
+                        patch(null, newVNodeChildren[i + startIdx]!, container, newVNodeChildren[i + startIdx + 1]?.el || null)
+                    }
+                    else if (i === lisSource[lisEndIdx]) {
+                        lisEndIdx--
+                    }
+                    else {
+                        // 不存在于最长递增子序列中，说明需要移动
+                        elementAPI.insert(newVNodeChildren[i + startIdx]!.el, container, newVNodeChildren[i + startIdx + 1]?.el || null)
+                    }
+                }
             }
-            /**
-             * 找到source的最长递增子序列
-             */
-            const lisSource = lis(source)
 
-            /**
-             * 移动节点
-             * 使用两个索引，代表lisSource和source数组
-             * 前从后向前遍历，这样可以减少找到插入元素锚点的复杂度(因为只需要找到它的下一个节点即可）
-             * 且两个索引前进时，如果相等，则表明其在最长递增子序列中，无需移动，两个索引都前进
-             */
-            let lisEndIdx = lisSource.length - 1
-            let sourceEndIdx = source.length - 1
-            for (let i = sourceEndIdx; i >= 0; i--) {
-                const v = source[i]!
-                if (v === -1) {
-                    // 新增
-                    patch(null, newVNodeChildren[i + startIdx]!, container, newVNodeChildren[i + startIdx + 1]?.el || null)
-                }
-                else if (i === lisSource[lisEndIdx]) {
-                    lisEndIdx--
-                }
-                else {
-                    // 不存在于最长递增子序列中，说明需要移动
-                    elementAPI.insert(newVNodeChildren[i + startIdx]!.el, container, newVNodeChildren[i + startIdx + 1]?.el || null)
-                }
-            }
 
 
 
