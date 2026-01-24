@@ -2,8 +2,22 @@
 import HelloWorld from './components/HelloWorld.vue'
 import Renderer1 from "./components/Renderer-1.vue";
 import {ref} from "vue";
+import Test from "./components/Test.vue";
 
 const text = ref('hello world')
+
+
+const index = ref(0)
+let update = () => {
+    console.log('点击')
+}
+
+function setUpdate() {
+    update = () => {
+        console.log('点击-newUpdate')
+    }
+    index.value++
+}
 
 </script>
 
@@ -16,7 +30,10 @@ const text = ref('hello world')
       <img src="./assets/vue.svg" class="logo vue" alt="Vue logo" />
     </a>
   </div>
-  <HelloWorld msg="Vite + Vue" />
+<!--    <Test />-->
+    <div> APP 组件 - {{index}} - {{ Math.random() }}</div>
+  <HelloWorld msg="Vite + Vue" :onUpdate="update" />
+    <button @click="setUpdate">更新update函数</button>
     <input
         :value="text"
         @input="event => text = event.target.value">

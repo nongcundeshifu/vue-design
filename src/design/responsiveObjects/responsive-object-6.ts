@@ -1,7 +1,7 @@
 
 // 响应式对象的代理实现：ref的实现
 
-type EffectFn = (...data: any[]) => any
+export type EffectFn = (...data: any[]) => any
 type FlushType = 'pre' | 'post' | 'sync'
 /**
  * 存储响应式对象和副作用函数之间的关联关系
@@ -171,13 +171,11 @@ function cleanup(fn: EffectFn) {
 const Reactive_Flag = Symbol('__v_isReactive')
 /**
  * 判断是否是响应式对象
+ * 注意，不要用一些访问属性的方式来判断，否则会触发响应式依赖收集
  */
 function isReactive(obj: any): boolean {
 
-    if (obj === null || obj === undefined || Object.prototype.toString.call(obj) !== '[object Object]') {
-        return false
-    }
-    return !!Reflect.get(obj, Reactive_Flag)
+    return !!(obj && obj[Reactive_Flag])
 }
 
 /**
@@ -259,6 +257,7 @@ function createReactive<T extends object>(obj: T, options?: {
 
     /**
      * 如果已经是响应式对象，则直接返回，防止嵌套代理
+     * TODO：其实可以嵌套，只不过这里的实现比较粗糙。
      */
     if (isReactive(obj)) {
         return obj
@@ -652,14 +651,14 @@ function createReactiveSet<T extends (Set<any> | Map<any, any>)>(set: T): T {
 /**
  * 创建深响应式对象
  */
-function reactive<T extends Object>(obj: T): T {
+export function reactive<T extends Object>(obj: T): T {
     return createReactive(obj)
 }
 
 /**
  * 创建浅响应式对象
  */
-function shallowReactive<T extends Object>(obj: T): T {
+export function shallowReactive<T extends Object>(obj: T): T {
     return createReactive(obj, {
         shallow: true,
     })
@@ -679,8 +678,11 @@ function readonly<T extends Object>(obj: T): T {
  * 浅响应式对象
  * 浅只读响应式对象
  * 注意：没有浅响应式对象，深只读，因为浅响应式对象时，直接返回嵌套的原始对象数据了
+ * TODO：如何实现对一个浅响应式对象的浅只读代理？例如组件的props对象，它可以被组件渲染更新时修改，但是对于组件内部逻辑来说不可修改。就需要对本身为浅响应式对象进行浅只读代理
+ * 这里就需要实现一个嵌套代理
+ * vue的响应式系统则可以对一个可变的响应式对象进行只读代理。因为它的实现，可以对其进行判断，并且是分层的
  */
-function shallowReadonly<T extends Object>(obj: T): T {
+export function shallowReadonly<T extends Object>(obj: T): T {
     return createReactive(obj, {
         shallow: true,
         readOnly: true,
@@ -693,12 +695,11 @@ type Ref<T> = {
 
 /**
  * 判断是否是一个ref
+ * 注意，不要触发访问这个响应式对象，不然会触发意外的依赖收集
  */
 function isRef(value: any): value is Ref<any> {
-    if (typeof value === 'object' && value !== null) {
-        return !!Reflect.get(value, REF_FLAG)
-    }
-    return false
+
+    return !!(value && value[REF_FLAG])
 }
 
 /**
@@ -783,9 +784,23 @@ function toRefs<T>(obj: T): Record<keyof T, Ref<any>> {
 }
 
 /**
+ * toRaw
+ * 获取一个响应式对象的原始对象数据
+ */
+export function toRaw(data: any) {
+    if (isRef(data)) {
+        return data.value[RAW_KEY]
+    }
+    if (isReactive(data)) {
+        return data[RAW_KEY]
+    }
+    return data
+}
+
+/**
  * 代理一个对象，在访问或者设置其属性时，自动解包ref
  */
-function proxyRefs<T extends object>(obj: T) {
+export function proxyRefs<T extends object>(obj: T) {
     return new Proxy(obj, {
         get(target: T, p: string | symbol, receiver: any): any {
             const value = Reflect.get(target, p, receiver)
@@ -872,38 +887,58 @@ function effect(fn: (...data: any[]) => any, options?: {
         return value
     }
 
+
+
     /**
+     * 该实现存在问题，仅做参考了。
      * 当前有在执行的副作用函数时，说明是嵌套的副作用函数
      * 则将当前的副作用函数，设置为上一个副作用函数的next属性，以便在执行更新时，通过栈的上一个副作用函数获取到之前的副作用函数引用，防止创建一个新的，导致无法清理deps依赖
+     * 这里有问题，如果一个副作用函数，执行了两个嵌套的副作用函数，那么next只能保存一个引用，另一个就会丢失，导致一直执行的就是第一个副作用函数。
+     * 最好的解决方案其实是清理后，再重新执行，这样就不会有问题了，这需要业务自行处理清理。
      */
-    if (activeEffectStack.length > 0) {
-        const oldEffectFn: EffectFn = Reflect.get(activeEffectStack[activeEffectStack.length - 1]!, 'next')
-        if (oldEffectFn) {
-            if (options?.lazy) {
-                return oldEffectFn
-            }
-            oldEffectFn()
-            return oldEffectFn
-        }
-        else {
-            Reflect.set(activeEffectStack[activeEffectStack.length - 1]!, 'next', effectFn)
-        }
-    }
+    // if (activeEffectStack.length > 0) {
+    //     const oldEffectFn: EffectFn = Reflect.get(activeEffectStack[activeEffectStack.length - 1]!, 'next')
+    //     if (oldEffectFn) {
+    //         if (options?.lazy) {
+    //             return oldEffectFn
+    //         }
+    //         oldEffectFn()
+    //         return oldEffectFn
+    //     }
+    //     else {
+    //         Reflect.set(activeEffectStack[activeEffectStack.length - 1]!, 'next', effectFn)
+    //     }
+    // }
 
     Reflect.set(effectFn, 'deps', new Set())
-    Reflect.set(effectFn, 'next', undefined)
     Reflect.set(effectFn, 'options', options)
+
+    /**
+     * 副作用处理对象
+     * 当前有在执行的副作用函数时，说明是嵌套的副作用函数，这里需要用户自行手动清理上一个副作用函数，否则会触发多次绑定
+     * 用这个来解决嵌套副作用函数的问题
+     */
+    const effectHandle = {
+        effectFn,
+        /**
+         * 停止当前副作用函数的监听，并清理其所有的响应式依赖
+         */
+        stop() {
+            cleanup(effectFn)
+        }
+    }
 
     if (options?.lazy) {
         // 由外部控制执行
-        return effectFn
+        return effectHandle
     }
     effectFn()
-    return effectFn
+    return effectHandle
 }
 
 export function watchEffect(fn: (...data: any[]) => any, options?: {
     flush?: FlushType,
+    scheduler?: (effectFn: EffectFn) => void,
 }) {
     options = options || {}
 
@@ -921,37 +956,51 @@ export function watchEffect(fn: (...data: any[]) => any, options?: {
         queueTask.add(syncScheduler)
     }
 
-    if (options.flush === 'sync') {
-        Reflect.set(options, 'scheduler', syncScheduler)
+    // 用户没有自定义调度器scheduler
+    if (!options.scheduler) {
+        if (options.flush === 'sync') {
+            Reflect.set(options, 'scheduler', syncScheduler)
+        }
+        else {
+            Reflect.set(options, 'scheduler', queueScheduler)
+        }
     }
-    else {
-        Reflect.set(options, 'scheduler', queueScheduler)
-    }
-    const effectFn = effect((onCleanup) => {
+
+    const { effectFn, stop } = effect((onCleanup) => {
         fn(onCleanup)
     }, options)
+
+    return {
+        stop,
+    }
+
 }
 
 /**
  * 计算属性
  * 能否支持嵌套计算属性？和watchEffect嵌套？
+ * 他的清理需要手动执行吗？
  */
-export function computed(getter: EffectFn) {
-    const origin = {
-        value: undefined,
-    }
+export function computed<T extends any>(getter: (oldValue: any) => T) {
+    const origin: {
+        value: T,
+    } = {} as any
+    Object.defineProperty(origin, '__is_computed', {
+        enumerable: false,
+        value: true,
+    })
     let value: any
     let oldValue: any
     // 是否需要重新计算标识
     let dirty = true
 
-    const effectFn = effect(() => {
+    const { effectFn } = effect(() => {
         return getter(oldValue)
     }, {
         lazy: true,
         scheduler() {
             dirty = true
-            // TODO：这里真的是set类型吗？
+            // 这里触发的也是origin的副作用函数执行
             trigger(origin, 'value', 'SET');
         }
     })
@@ -963,9 +1012,15 @@ export function computed(getter: EffectFn) {
                 // 访问value时，如果需要计算新的值，则执行副作用函数
                 if (dirty) {
                     oldValue = value
+                    /**
+                     * 等于嵌套effect，但是由于effectFn都是同一个，所以没有问题，这里进行的时getter里面的依赖收集
+                     */
                     value = effectFn?.()
                     dirty = false
                 }
+                /**
+                 * 这里收集的是origin的value
+                 */
                 track(target, key);
                 return value
             }
@@ -1051,13 +1106,17 @@ export function watch(source: any, fn: EffectFn, options?: {
         Reflect.set(options, 'scheduler', queueScheduler)
     }
 
-    const effectFn = effect(getter, options)
+    const { effectFn, stop } = effect(getter, options)
 
     if (options.immediate) {
         syncScheduler()
     }
     else {
         oldValue = effectFn();
+    }
+
+    return {
+        stop,
     }
 
 }
@@ -1219,8 +1278,47 @@ export function watch(source: any, fn: EffectFn, options?: {
 //     refName.value = 'obj-update-2'
 // }, 5000)
 
-// ----------------------------------------------
 
+// // --------------------测试嵌套--------------------------
+//
+// const obj = {
+//     id: 1,
+//     name: 'zhou',
+//     age: 32,
+// }
+//
+//
+// const objProxy = reactive(obj)
+//
+// let nestedEffectHandle1: any
+// let nestedEffectHandle2: any
+//
+// /**
+//  * 嵌套的响应式，并在更新其中某个属性时，仅触发对应的副作用函数执行
+//  */
+// function effectFn() {
+//
+//     nestedEffectHandle1?.stop()
+//
+//     // 嵌套的副作用函数
+//     nestedEffectHandle1 = watchEffect(() => {
+//         console.log('objProxy name is', objProxy.name)
+//         nestedEffectHandle2?.stop()
+//         nestedEffectHandle2 = watchEffect(() => {
+//             console.log('objProxy age is', objProxy.age)
+//         })
+//
+//     })
+//
+//     console.log('objProxy id is', objProxy.id)
+//
+//
+// }
+//
+// watchEffect(effectFn)
+//
+// // ----------------------------------------------
+//
 // Reflect.set(window, 'objProxy', objProxy)
 
 

@@ -1,17 +1,33 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watchEffect, getCurrentInstance } from 'vue'
 
-defineProps<{ msg: string }>()
+console.log(getCurrentInstance())
 
-const count = ref(0)
+const props = defineProps<{ msg: string, onUpdate: Function }>()
+// const emit = defineEmits([])
+//
+//
+// const count = ref(0)
+//
+// watchEffect(() => {
+//     const v = count.value
+//     console.log('触发count更新，update事件触发', v)
+//     emit('update', v)
+// })
+//
+// watchEffect(() => {
+//     console.log('依赖了props.update事件的更新')
+// })
+
 </script>
 
 <template>
-  <h1>{{ msg }}</h1>
+<!--  <h1>{{ msg }}</h1>-->
+  <h1>{{ Math.random() }}</h1>
 
-  <div class="card">
-    <button type="button" @click="count++">count is {{ count }}</button>
-  </div>
+<!--  <div class="card">-->
+<!--    <button type="button" @click="count++">count is {{ count }}</button>-->
+<!--  </div>-->
 </template>
 
 <style>
