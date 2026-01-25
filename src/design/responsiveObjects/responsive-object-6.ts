@@ -715,7 +715,9 @@ function unPackRef(value: any): any {
 /**
  * 创建一个ref
  */
-function createRef<T extends any>(value: T): Ref<T> {
+function createRef<T extends any>(value: T, options?: {
+    shallow?: boolean,
+}): Ref<T> {
 
     /**
      * 如果已经是ref了，则直接返回
@@ -735,7 +737,9 @@ function createRef<T extends any>(value: T): Ref<T> {
         value: true,
     })
 
-    return reactive(wrapper)
+    return createReactive(wrapper, {
+        shallow: options?.shallow,
+    })
 }
 
 const REF_FLAG = '__v_isRef'
@@ -746,6 +750,16 @@ const REF_FLAG = '__v_isRef'
 export function ref<T extends any>(value: T) {
     return createRef(value)
 }
+
+/**
+ * 仅读的ref
+ */
+export function shallowRef<T extends any>(value: T) {
+    return createRef(value, {
+        shallow: true,
+    })
+}
+
 /**
  * toRef:可以将值、refs 或 getters 规范化为 refs
  * 也可以基于响应式对象上的一个属性，创建一个对应的 ref。这样创建的 ref 与其源属性保持同步：改变源属性的值将更新 ref 的值，反之亦然。
@@ -875,9 +889,18 @@ function effect(fn: (...data: any[]) => any, options?: {
     }
 
     /**
+     * 标识该effect是否已经被停止
+     */
+    let stop = false
+
+    /**
      * 创建副作用函数，准备进行响应式依赖收集工作
      */
     function effectFn() {
+        if (stop) {
+            console.warn('该副作用函数已经被停止执行')
+            return
+        }
         // 赋值currentEffect，保证副作用函数执行时，可以进行响应式依赖收集（解决分支代码切换时响应式依赖收集问题）
         cleanup(effectFn)
         activeEffectStack.push(effectFn)
@@ -925,6 +948,7 @@ function effect(fn: (...data: any[]) => any, options?: {
          */
         stop() {
             cleanup(effectFn)
+            stop = true
         }
     }
 

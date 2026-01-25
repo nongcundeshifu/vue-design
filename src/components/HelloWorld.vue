@@ -22,12 +22,18 @@ const props = defineProps<{ msg: string, onUpdate: Function }>()
 </script>
 
 <template>
-<!--  <h1>{{ msg }}</h1>-->
-  <h1>{{ Math.random() }}</h1>
 
-<!--  <div class="card">-->
-<!--    <button type="button" @click="count++">count is {{ count }}</button>-->
-<!--  </div>-->
+  <div class="hello-world">
+      <h1>{{ msg }}</h1>
+      <h1>{{ Math.random() }}</h1>
+
+      <!--  <div class="card">-->
+      <!--    <button type="button" @click="count++">count is {{ count }}</button>-->
+      <!--  </div>-->
+
+  </div>
+
+
 </template>
 
 <style>
