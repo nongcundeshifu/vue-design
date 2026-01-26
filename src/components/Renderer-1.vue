@@ -10,7 +10,8 @@
 // import { init } from '../design/renderer/renderer-3.ts'
 // import { init } from '../design/renderer/renderer-4.ts'
 // import { init } from '../design/renderer/renderer-5.ts'
-import { init } from '../design/renderer/renderer-6.ts'
+// import { init } from '../design/renderer/renderer-6.ts'
+import { init } from '../design/renderer/renderer-7.ts'
 import {onMounted, h} from "vue";
 onMounted(() => {
     init()

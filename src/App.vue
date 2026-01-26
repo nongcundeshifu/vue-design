@@ -19,6 +19,8 @@ function setUpdate() {
     index.value++
 }
 
+const showHello = ref(true);
+
 </script>
 
 <template>
@@ -31,8 +33,12 @@ function setUpdate() {
     </a>
   </div>
 <!--    <Test />-->
-    <div> APP 组件 - {{index}} - {{ Math.random() }}</div>
-  <HelloWorld msg="Vite + Vue" :onUpdate="update" />
+    <div> APP 组件 {{ Math.random() }}</div>
+    <button @click="showHello = !showHello">切换hello组件</button>
+  <HelloWorld msg="Vite + Vue" :onUpdate="update" v-if="showHello" >
+      <div v-if="index === 0">index等于0</div>
+      <div v-else>index大于0</div>
+  </HelloWorld>
     <button @click="setUpdate">更新update函数</button>
     <input
         :value="text"
