@@ -33,33 +33,10 @@ const name = ref('zhou-1')
   <div class="hello-world">
       <h1>{{ msg }}</h1>
       <h1>{{ Math.random() }}</h1>
-      <h2>xxx</h2>
 
-      <!--  <div class="card">-->
-      <!--    <button type="button" @click="count++">count is {{ count }}</button>-->
-      <!--  </div>-->
-
-<!--      <div>currentIndex: {{currentIndex}}</div>-->
-<!--      <template v-if="true">-->
-<!--          <div class="test-1">test-1</div>-->
-<!--          <div class="test-2">test-2</div>-->
-<!--      </template>-->
-
-      <slot></slot>
-
-      <div class="test-3" v-if="currentIndex === 0">
-          <Item />
-      </div>
-
-      <div class="test-2" v-if="currentIndex === 0">
-          <div @click="name = 'zhou-2'">name: {{name}}</div>
-          <div v-if="name === 'zhou-1'" class="div-1">{{name + '-1'}}</div>
-          <div class="div-2">{{name + '-2'}}</div>
-      </div>
-<!--      <Item text="test" :clickFn="() => currentIndex = 3" />-->
-      <div>
-          <Item :text="item + ''" v-for="(item, index) in list" :clickFn="() => currentIndex = index" :key="index" />
-      </div>
+<!--      <Teleport to="body">-->
+<!--          <div>我是body内容</div>-->
+<!--      </Teleport>-->
 
   </div>
 

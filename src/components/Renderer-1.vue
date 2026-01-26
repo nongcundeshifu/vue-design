@@ -1,6 +1,9 @@
 <template>
     <div class="renderer">
         <div id="renderer-1"></div>
+        <div id="teleport-1">
+            <p>我是Teleport的容器</p>
+        </div>
     </div>
 </template>
 
@@ -11,7 +14,8 @@
 // import { init } from '../design/renderer/renderer-4.ts'
 // import { init } from '../design/renderer/renderer-5.ts'
 // import { init } from '../design/renderer/renderer-6.ts'
-import { init } from '../design/renderer/renderer-7.ts'
+// import { init } from '../design/renderer/renderer-7.ts'
+import { init } from '../design/renderer/renderer-8.ts'
 import {onMounted, h} from "vue";
 onMounted(() => {
     init()

@@ -1695,8 +1695,8 @@ const KeepAlive: Component = {
     name: 'KeepAlive',
     __isKeepAlive: true,
     props: {
-        include: [String, Array] ,
-        exclude: [String, Array],
+        include: RegExp ,
+        exclude: RegExp,
     },
     setup(props, { slots }) {
         /**
@@ -1725,6 +1725,12 @@ const KeepAlive: Component = {
         })
 
         return function render() {
+
+            const { include, exclude } = props as {
+                include?: RegExp,
+                exclude?: RegExp,
+            }
+
             // 获取keepAlive的内容，目前仅支持单根节点插槽
             let rawVNode: VNode = slots.default()
 
@@ -1734,10 +1740,32 @@ const KeepAlive: Component = {
                 return rawVNode
             }
 
+            /**
+             * 如果不匹配include规则，则不缓存
+             * 或者匹配exclude规则，也不缓存
+             * 如果同时存在include和exclude，则必须同时满足include且不满足exclude才缓存
+             * 即如果不匹配include或者匹配exclude则不缓存
+             */
+            let isCache = true
             const component = rawVNode.type as Component
-
-
+            const componentName = component.name
             const key = rawVNode.key ? `${component.name}-${rawVNode.key}` : component.name!
+            if (include && exclude) {
+                isCache = include.test(componentName) && !exclude.test(componentName)
+            }
+            else if (include) {
+                isCache = include.test(componentName)
+            }
+            else if (exclude) {
+                isCache = !exclude.test(componentName)
+            }
+
+
+            if (!isCache) {
+                // TODO：如果之前缓存了，则需要从缓存中清理删除
+                return rawVNode
+            }
+
 
             const cacheVNode = cache.get(key)
 
