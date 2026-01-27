@@ -1147,19 +1147,21 @@ function createRenderer(options: {
             const instance = vNode.componentInstance!
 
             /**
-             * 注意，这里渲染出来的subTree可能和旧的完全不一样（例如两个组件之间的v-if切换渲染），那么旧需要重新获取anchor来确保插入的位置正确
+             * TODO：注意，这里渲染出来的subTree可能和旧的完全不一样（例如两个组件之间的v-if切换渲染），那么旧需要重新获取anchor来确保插入的位置正确
+             * 修复例如Transition或者组件的subTree根节点是一个组件，切使用v-if时，会使用到该newAnchor。此时需要卸载旧组件，重新插入新组件
              */
             const subTree = render!.call(renderContext)
+            /**
+             * TODO：注意，这里仍然有问题，如果它是一个Fragment，那么anchor的获取就不准确了
+             */
+            const newAnchor = anchor ? anchor : instance.vNode.el?.nextSibling
             /**
              * 组件可能存在transition动画属性，需要继承给子树中的根节点
              */
             if (instance.vNode?.transition) {
                 subTree.transition = instance.vNode.transition
             }
-            /**
-             * TODO：注意，这里仍然有问题，如果它是一个Fragment，那么anchor的获取就不准确了
-             */
-            const newAnchor = anchor ? anchor : instance.vNode.el?.nextSibling
+
             /**
              * 如果组件已经挂载了，那么基于旧组件进行更新，而非重新创建
              * 这样可以服用旧组件实例的内容
