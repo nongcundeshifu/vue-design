@@ -1940,6 +1940,7 @@ function nextFrame(fn: Function) {
 
 /**
  * 内置组件Transition的实现
+ * TODO：模式的连点时序问题，仍然处理不了
  */
 const Transition: Component = {
     name: 'Transition',
@@ -1963,8 +1964,13 @@ const Transition: Component = {
 
         /**
          * 用来标记下一个执行函数，通常在mode模式下使用，由上一个被移除的dom完成过渡动画后再调用
+         * TODO：这里的render中的逻辑可以优化，完全基于nextRun作为运行队列就好了，现在的nextRun判断有点一点冗余和难以理解。
          */
         let nextRun: (() => void) | null
+        /**
+         * 标记动画节点的下一个函数是否正在执行中
+         */
+        let isNextRunning = false
 
         return function render() {
             const rawVNode: VNode = slots.default()
@@ -1982,8 +1988,10 @@ const Transition: Component = {
                         el.classList.add(transitionName + 'enter-active')
                     },
                     enter(el, performInsert) {
+                        console.log('enter执行')
 
                         const run = function () {
+                            console.log('enter执行-run')
                             performInsert()
                             // 在下一帧添加过渡动画类
                             if (isTransitioning) {
@@ -2001,10 +2009,14 @@ const Transition: Component = {
 
                                 let abortController = new AbortController()
                                 cancelTransition = () => {
+                                    console.log('enter执行-cancelTransition')
                                     abortController.abort()
                                     el.classList.remove(transitionName + 'enter-to')
                                     el.classList.remove(transitionName + 'enter-active')
                                     isTransitioning = false
+                                    if (isNextRunning) {
+                                        isNextRunning = false
+                                    }
                                 }
                                 // 监听过渡动画结束事件
                                 if (props.duration !== undefined) {
@@ -2013,20 +2025,29 @@ const Transition: Component = {
                                         el.classList.remove(transitionName + 'enter-to')
                                         el.classList.remove(transitionName + 'enter-active')
                                         isTransitioning = false
+                                        if (isNextRunning) {
+                                            isNextRunning = false
+                                        }
                                         if (hasMode && nextRun) {
                                             nextRun?.()
+                                            isNextRunning = true
                                             nextRun = null
                                         }
                                     }, props.duration)
                                 }
                                 else {
                                     el.addEventListener('transitionend', () => {
+                                        console.log('enter执行-transitionend')
                                         // 清理过渡动画类
                                         el.classList.remove(transitionName + 'enter-to')
                                         el.classList.remove(transitionName + 'enter-active')
                                         isTransitioning = false
+                                        if (isNextRunning) {
+                                            isNextRunning = false
+                                        }
                                         if (hasMode && nextRun) {
                                             nextRun?.()
+                                            isNextRunning = true
                                             nextRun = null
                                         }
                                     }, { once: true, signal: abortController.signal })
@@ -2035,10 +2056,40 @@ const Transition: Component = {
                             })
                         }
 
+                        /**
+                         * 处理在mode中时，快速切换的问题
+                         */
                         if (hasMode && isTransitioning) {
+                            /**
+                             * 这个情况下，nextRun存在，说明处于节点正在进入状态，且后续该节点还有一个移除的动画
+                             * 那直接将其取消，然后执行移除动画，把新节点的动画作为下一个节点即可
+                             */
+                            if (nextRun) {
+                                console.log('enter执行-nextRun')
+                                cancelTransition?.()
+                                clearTimeout(timer)
+                                nextRun()
+                                isNextRunning = true
+                                nextRun = run
+                                return
+                            }
+                            else if (isNextRunning) {
+                                console.log('enter执行-isNextRunning')
+                                /**
+                                 * 这个情况说明上一个节点的移除动画正在执行，此时触发新节点的移入，那么将其加入到下一个执行函数中即可
+                                 */
+                                nextRun = run
+                                return
+                            }
+
+                        }
+
+                        if (hasMode && isTransitioning) {
+                            console.log('enter执行-nextRun分支')
                             nextRun = run
                         }
                         else {
+                            console.log('enter执行-run分支')
                             run()
                         }
 
@@ -2047,8 +2098,10 @@ const Transition: Component = {
                     },
                     leave(el, performRemove) {
 
+                        console.log('leave执行')
 
                         const run = function () {
+                            console.log('leave执行-run')
                             if (isTransitioning) {
                                 cancelTransition?.()
                                 clearTimeout(timer)
@@ -2068,6 +2121,7 @@ const Transition: Component = {
 
                                 let abortController = new AbortController()
                                 cancelTransition = () => {
+                                    console.log('leave执行-cancelTransition')
                                     abortController.abort()
                                     // 清理过渡动画类
                                     el.classList.remove(transitionName + 'leave-to')
@@ -2075,6 +2129,9 @@ const Transition: Component = {
                                     // 执行元素移除操作
                                     performRemove()
                                     isTransitioning = false
+                                    if (isNextRunning) {
+                                        isNextRunning = false
+                                    }
                                 }
 
                                 // 监听过渡动画结束事件
@@ -2086,22 +2143,31 @@ const Transition: Component = {
                                         // 执行元素移除操作
                                         performRemove()
                                         isTransitioning = false
+                                        if (isNextRunning) {
+                                            isNextRunning = false
+                                        }
                                         if (hasMode && nextRun) {
                                             nextRun?.()
+                                            isNextRunning = true
                                             nextRun = null
                                         }
                                     }, props.duration)
                                 }
                                 else {
                                     el.addEventListener('transitionend', () => {
+                                        console.log('leave执行-transitionend')
                                         // 清理过渡动画类
                                         el.classList.remove(transitionName + 'leave-to')
                                         el.classList.remove(transitionName + 'leave-active')
                                         // 执行元素移除操作
                                         performRemove()
                                         isTransitioning = false
+                                        if (isNextRunning) {
+                                            isNextRunning = false
+                                        }
                                         if (hasMode && nextRun) {
                                             nextRun?.()
+                                            isNextRunning = true
                                             nextRun = null
                                         }
                                     }, { once: true, signal: abortController.signal })
@@ -2111,10 +2177,42 @@ const Transition: Component = {
                             })
                         }
 
+                        /**
+                         * 处理在mode中时，快速切换的问题
+                         */
                         if (hasMode && isTransitioning) {
+                            /**
+                             * 这个情况下，nextRun存在，说明处于离开状态，新节点还未插入，就要被删除了。这时候直接取消正在离开的节点动画即可。不需要执行后续的离开动画
+                             */
+                            if (nextRun) {
+                                console.log('leave执行-nextRun')
+                                cancelTransition?.()
+                                clearTimeout(timer)
+                                nextRun = null
+                                return
+                            }
+                            else if (isNextRunning) {
+                                console.log('leave执行-isNextRunning')
+                                /**
+                                 * 这个情况说明上一个新节点的进入动画正在执行，而此时又触发了离开动画，则直接取消正在进行的动画并开始移除动画（或者直接移除）
+                                 */
+                                cancelTransition?.()
+                                clearTimeout(timer)
+                                nextRun = null
+                                isNextRunning = false
+                                // performRemove()
+                                run()
+                                return
+                            }
+
+                        }
+
+                        if (hasMode && isTransitioning) {
+                            console.log('leave执行-nextRun分支')
                             nextRun = run
                         }
                         else {
+                            console.log('leave执行-run分支')
                             run()
                         }
 
@@ -2374,6 +2472,7 @@ const MyComponent: Component = {
                             props: {
                                 onClick: () => {
                                     this.showAItem = !this.showAItem
+                                    console.log('最终显示的为', this.showAItem ? 'A' : 'B');
                                 },
                             }
                         },
