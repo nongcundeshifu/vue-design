@@ -1,5 +1,5 @@
 /**
- * 渲染器实现：KeepAlive组件实现
+ * 渲染器实现：Teleport组件实现
  */
 
 import {
@@ -1856,7 +1856,7 @@ const Teleport: Component = {
             // 挂载
             if (Array.isArray(children)) {
                 children.forEach((v: VNode) => {
-                    patch(null, v, to, anchor)
+                    patch(null, v, props!.disabled ? container : to, anchor)
                 })
             }
         }
@@ -1864,11 +1864,11 @@ const Teleport: Component = {
             const oldVNodeTo = elementAPI.querySelector(oldVNode.props!.to)
             // 更新，第三个参数可以根据disabled来确定是否是to还是container
             patchChildren(oldVNode, newVNode, to)
-            if (oldVNodeTo !== to) {
-                // 说明需要移动
+            if (oldVNodeTo !== to || props!.disabled !== oldVNode.props!.disabled) {
+                // 说明需要移动，从新的to变成旧的to，或者从禁用变成启用，或者同时变更了
                 if (Array.isArray(children)) {
                     children.forEach((v: VNode) => {
-                        move(v, to)
+                        move(v, props!.disabled ? container : to)
                     })
                 }
             }
@@ -1928,11 +1928,13 @@ const MyComponent: Component = {
 
         const currentIndex = ref(0)
         const teleportTo = ref('body')
+        const disableTeleport = ref(false)
 
         return {
             list,
             currentIndex,
             teleportTo,
+            disableTeleport,
         }
     },
     render: function (this: any) {
@@ -1985,6 +1987,15 @@ const MyComponent: Component = {
                         },
                         {
                             type: 'button',
+                            children: `是否关闭Teleport：${this.disableTeleport}`,
+                            props: {
+                                onClick: () => {
+                                    this.disableTeleport = !this.disableTeleport
+                                },
+                            }
+                        },
+                        {
+                            type: 'button',
                             children: `添加list`,
                             props: {
                                 onClick: () => {
@@ -2012,6 +2023,7 @@ const MyComponent: Component = {
                             type: Teleport,
                             props: {
                                 to: this.teleportTo,
+                                disabled: this.disableTeleport,
                             },
                             isLoop: true,
                             children: [
