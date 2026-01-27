@@ -70,5 +70,9 @@ onMounted(() => {
     transition-delay: 0.5s;
 }
 
+.bottom-leave-active {
+    transition-delay: 0.5s;
+}
+
 
 </style>

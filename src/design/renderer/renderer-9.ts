@@ -45,7 +45,7 @@ type VNode = {
     // transition相关的生命周期钩子函数，它和dom的生命周期钩子有区别吗？或者说它用来专门处理过渡动画
     transition?: {
         beforeEnter?: (el: any) => void
-        enter?: (el: any) => void
+        enter?: (el: any, performInsert: () => void) => void
         leave?: (el: any, performRemove: () => void) => void
     }
 
@@ -261,13 +261,25 @@ function createRenderer(options: {
             }
         }
         vNode.transition?.beforeEnter?.(vNode.el)
+
         /**
-         * 挂载到容器上。这里拥有先后顺序，如果它早于子节点挂载，则该节点已经在页面中了，否则则是最后添加到页面中
-         * 这在对于组件去执行mounted时决定子节点能否够获取到真实dom的位置有影响。因为这种情况下，它仅仅代表子组件的内容，插入到了父组件的dom中
-         * 并不一定能挂载到了真实的页面上。
+         * 处理Transition动画组件，交由动画函数自己决定何时插入到页面中
          */
-        elementAPI.insert(el, container, anchor)
-        vNode.transition?.enter?.(vNode.el)
+        if (!vNode.transition) {
+            /**
+             * 挂载到容器上。这里拥有先后顺序，如果它早于子节点挂载，则该节点已经在页面中了，否则则是最后添加到页面中
+             * 这在对于组件去执行mounted时决定子节点能否够获取到真实dom的位置有影响。因为这种情况下，它仅仅代表子组件的内容，插入到了父组件的dom中
+             * 并不一定能挂载到了真实的页面上。
+             */
+            elementAPI.insert(el, container, anchor)
+        }
+        else {
+            vNode.transition?.enter?.(vNode.el, () => {
+                elementAPI.insert(el, container, anchor)
+            })
+        }
+
+
     }
 
     /**
@@ -1139,6 +1151,12 @@ function createRenderer(options: {
              */
             const subTree = render!.call(renderContext)
             /**
+             * 组件可能存在transition动画属性，需要继承给子树中的根节点
+             */
+            if (instance.vNode?.transition) {
+                subTree.transition = instance.vNode.transition
+            }
+            /**
              * TODO：注意，这里仍然有问题，如果它是一个Fragment，那么anchor的获取就不准确了
              */
             const newAnchor = anchor ? anchor : instance.vNode.el?.nextSibling
@@ -1929,6 +1947,8 @@ const Transition: Component = {
         name: String,
         // 显式指定动画时长
         duration: Number,
+        // 模式，支持out-in，其用来解决多个元素之间切换时的动画执行，out-in表示先执行节点离开动画，完成后再执行进入动画
+        mode: String
     },
     setup(props, { slots }) {
 
@@ -1938,6 +1958,13 @@ const Transition: Component = {
         let isTransitioning = false
         let cancelTransition: null | (() => void)
         let timer: any
+
+        const hasMode = props.mode === 'out-in'
+
+        /**
+         * 用来标记下一个执行函数，通常在mode模式下使用，由上一个被移除的dom完成过渡动画后再调用
+         */
+        let nextRun: (() => void) | null
 
         return function render() {
             const rawVNode: VNode = slots.default()
@@ -1950,101 +1977,148 @@ const Transition: Component = {
             if (rawVNode.type !== Comment) {
                 rawVNode.transition = {
                     beforeEnter(el) {
-                        if (isTransitioning) {
-                            cancelTransition?.()
-                            clearTimeout(timer)
-                        }
                         // 添加过渡动画类
                         el.classList.add(transitionName + 'enter-from')
                         el.classList.add(transitionName + 'enter-active')
                     },
-                    enter(el) {
-                        // 在下一帧添加过渡动画类
+                    enter(el, performInsert) {
 
-                        /**
-                         * 双重requestAnimationFrame，确保在下一帧执行
-                         */
-                        nextFrame(() => {
-                            el.classList.add(transitionName + 'enter-to')
-                            el.classList.remove(transitionName + 'enter-from')
-                            // 动画开始了
+                        const run = function () {
+                            performInsert()
+                            // 在下一帧添加过渡动画类
+                            if (isTransitioning) {
+                                cancelTransition?.()
+                                clearTimeout(timer)
+                            }
                             isTransitioning = true
-                            let abortController = new AbortController()
-                            cancelTransition = () => {
-                                abortController.abort()
-                                el.classList.remove(transitionName + 'enter-to')
-                                el.classList.remove(transitionName + 'enter-active')
-                            }
-                            // 监听过渡动画结束事件
-                            if (props.duration !== undefined) {
-                                timer = setTimeout(() => {
-                                    // 清理过渡动画类
-                                    el.classList.remove(transitionName + 'enter-to')
-                                    el.classList.remove(transitionName + 'enter-active')
-                                }, props.duration)
-                            }
-                            else {
-                                el.addEventListener('transitionend', () => {
-                                    // 清理过渡动画类
-                                    el.classList.remove(transitionName + 'enter-to')
-                                    el.classList.remove(transitionName + 'enter-active')
-                                }, { once: true, signal: abortController.signal })
-                            }
+                            /**
+                             * 双重requestAnimationFrame，确保在下一帧执行
+                             */
+                            nextFrame(() => {
+                                el.classList.add(transitionName + 'enter-to')
+                                el.classList.remove(transitionName + 'enter-from')
+                                // 动画开始了
 
-                        })
+                                let abortController = new AbortController()
+                                cancelTransition = () => {
+                                    abortController.abort()
+                                    el.classList.remove(transitionName + 'enter-to')
+                                    el.classList.remove(transitionName + 'enter-active')
+                                    isTransitioning = false
+                                }
+                                // 监听过渡动画结束事件
+                                if (props.duration !== undefined) {
+                                    timer = setTimeout(() => {
+                                        // 清理过渡动画类
+                                        el.classList.remove(transitionName + 'enter-to')
+                                        el.classList.remove(transitionName + 'enter-active')
+                                        isTransitioning = false
+                                        if (hasMode && nextRun) {
+                                            nextRun?.()
+                                            nextRun = null
+                                        }
+                                    }, props.duration)
+                                }
+                                else {
+                                    el.addEventListener('transitionend', () => {
+                                        // 清理过渡动画类
+                                        el.classList.remove(transitionName + 'enter-to')
+                                        el.classList.remove(transitionName + 'enter-active')
+                                        isTransitioning = false
+                                        if (hasMode && nextRun) {
+                                            nextRun?.()
+                                            nextRun = null
+                                        }
+                                    }, { once: true, signal: abortController.signal })
+                                }
+
+                            })
+                        }
+
+                        if (hasMode && isTransitioning) {
+                            nextRun = run
+                        }
+                        else {
+                            run()
+                        }
+
+
 
                     },
                     leave(el, performRemove) {
-                        if (isTransitioning) {
-                            cancelTransition?.()
-                            clearTimeout(timer)
-                        }
-                        // 添加过渡动画类
-                        el.classList.add(transitionName + 'leave-from')
-                        el.classList.add(transitionName + 'leave-active')
-
-                        // 强制 reflow，使得初始状态生效（好像还真有必要，他貌似处理了一些边界问题，vue3中也添加了这个）
-                        document.body.offsetHeight
-
-                        // 在下一帧添加过渡动画类
-                        nextFrame(() => {
-                            el.classList.add(transitionName + 'leave-to')
-                            el.classList.remove(transitionName + 'leave-from')
 
 
+                        const run = function () {
+                            if (isTransitioning) {
+                                cancelTransition?.()
+                                clearTimeout(timer)
+                            }
                             isTransitioning = true
-                            let abortController = new AbortController()
-                            cancelTransition = () => {
-                                abortController.abort()
-                                // 清理过渡动画类
-                                el.classList.remove(transitionName + 'leave-to')
-                                el.classList.remove(transitionName + 'leave-active')
-                                // 执行元素移除操作
-                                performRemove()
-                            }
+                            // 添加过渡动画类
+                            el.classList.add(transitionName + 'leave-from')
+                            el.classList.add(transitionName + 'leave-active')
 
-                            // 监听过渡动画结束事件
-                            if (props.duration !== undefined) {
-                                timer = setTimeout(() => {
+                            // 强制 reflow，使得初始状态生效（好像还真有必要，他貌似处理了一些边界问题，vue3中也添加了这个）
+                            document.body.offsetHeight
+
+                            // 在下一帧添加过渡动画类
+                            nextFrame(() => {
+                                el.classList.add(transitionName + 'leave-to')
+                                el.classList.remove(transitionName + 'leave-from')
+
+                                let abortController = new AbortController()
+                                cancelTransition = () => {
+                                    abortController.abort()
                                     // 清理过渡动画类
                                     el.classList.remove(transitionName + 'leave-to')
                                     el.classList.remove(transitionName + 'leave-active')
                                     // 执行元素移除操作
                                     performRemove()
-                                }, props.duration)
-                            }
-                            else {
-                                el.addEventListener('transitionend', () => {
-                                    // 清理过渡动画类
-                                    el.classList.remove(transitionName + 'leave-to')
-                                    el.classList.remove(transitionName + 'leave-active')
-                                    // 执行元素移除操作
-                                    performRemove()
-                                }, { once: true, signal: abortController.signal })
-                            }
+                                    isTransitioning = false
+                                }
+
+                                // 监听过渡动画结束事件
+                                if (props.duration !== undefined) {
+                                    timer = setTimeout(() => {
+                                        // 清理过渡动画类
+                                        el.classList.remove(transitionName + 'leave-to')
+                                        el.classList.remove(transitionName + 'leave-active')
+                                        // 执行元素移除操作
+                                        performRemove()
+                                        isTransitioning = false
+                                        if (hasMode && nextRun) {
+                                            nextRun?.()
+                                            nextRun = null
+                                        }
+                                    }, props.duration)
+                                }
+                                else {
+                                    el.addEventListener('transitionend', () => {
+                                        // 清理过渡动画类
+                                        el.classList.remove(transitionName + 'leave-to')
+                                        el.classList.remove(transitionName + 'leave-active')
+                                        // 执行元素移除操作
+                                        performRemove()
+                                        isTransitioning = false
+                                        if (hasMode && nextRun) {
+                                            nextRun?.()
+                                            nextRun = null
+                                        }
+                                    }, { once: true, signal: abortController.signal })
+                                }
 
 
-                        })
+                            })
+                        }
+
+                        if (hasMode && isTransitioning) {
+                            nextRun = run
+                        }
+                        else {
+                            run()
+                        }
+
+
 
                     },
                 }
@@ -2098,12 +2172,17 @@ const Item: Component = {
  */
 const MyTransitionComponent: Component = {
     name: 'MyTransitionComponent',
+    props: {
+        // 显式指定动画时长
+        duration: Number,
+    },
     setup(props, { slots }) {
         return function render() {
             return {
                 type: Transition,
                 props: {
                     name: 'bottom',
+                    duration: props.duration,
                 },
                 children: {
                     default() {
@@ -2128,12 +2207,15 @@ const MyComponent: Component = {
         const showList2 = ref(true)
         const showData = ref(true)
 
+        const showAItem = ref(false)
+
         return {
             list,
             index,
             showList,
             showList2,
             showData,
+            showAItem,
         }
     },
     render: function (this: any) {
@@ -2209,7 +2291,7 @@ const MyComponent: Component = {
                                 },
                             },
                         },
-                        { type: 'div', children: '-------分割：使用自定义动画组件MyTransitionComponent---------' },
+                        { type: 'div', children: '-------分割：使用自定义动画组件MyTransitionComponent（隐藏有0.5s延迟）---------' },
                         {
                             type: 'button',
                             children: `切换list显示(支持快速切换）`,
@@ -2257,6 +2339,10 @@ const MyComponent: Component = {
                         },
                         {
                             type: MyTransitionComponent,
+                            props: {
+                                // 整体是1s的动画
+                                duration: 1000,
+                            },
                             children: {
                                 default: () => {
                                     return this.showData ? {
@@ -2277,6 +2363,41 @@ const MyComponent: Component = {
                                     } : {
                                         type: Comment,
                                         children: 'v-if注释节点'
+                                    }
+                                },
+                            },
+                        },
+                        { type: 'div', children: '-------分割：组件间的动画切换---------' },
+                        {
+                            type: 'button',
+                            children: `切换显示的组件`,
+                            props: {
+                                onClick: () => {
+                                    this.showAItem = !this.showAItem
+                                },
+                            }
+                        },
+                        {
+                            type: Transition,
+                            props: {
+                                mode: 'out-in',
+                            },
+                            children: {
+                                default: () => {
+                                    return this.showAItem ? {
+                                        type: Item,
+                                        key: 'A',
+                                        props: {
+                                            id: 'A',
+                                            name: 'item-A',
+                                        }
+                                    } : {
+                                        type: Item,
+                                        key: 'B',
+                                        props: {
+                                            id: 'B',
+                                            name: 'item-B',
+                                        }
                                     }
                                 },
                             },
