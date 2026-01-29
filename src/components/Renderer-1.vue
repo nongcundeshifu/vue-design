@@ -16,10 +16,10 @@
 // import { init } from '../design/renderer/renderer-6.ts'
 // import { init } from '../design/renderer/renderer-7.ts'
 // import { init } from '../design/renderer/renderer-8.ts'
-import { init } from '../design/renderer/renderer-9.ts'
+// import { init } from '../design/renderer/renderer-9.ts'
 import {onMounted, h} from "vue";
 onMounted(() => {
-    init()
+    // init()
 })
 </script>
 

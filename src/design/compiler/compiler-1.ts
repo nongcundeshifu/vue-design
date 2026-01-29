@@ -1,0 +1,693 @@
+// 编译器的基础实现（基础解析器）
+
+
+type Token = {
+    type: string
+    name?: string
+    content?: string
+}
+
+type TemplateASTNode = {
+    type: 'Root' | 'Element' | 'Text'
+    tag?: string
+    content?: string
+    children?: (TemplateASTNode | null)[]
+    // 其节点对应的js AST节点
+    jsNode?: any
+}
+
+type TemplateASTContext = {
+    currentNode: TemplateASTNode | null,
+    childIndex: number
+    parent: TemplateASTNode | null
+    replaceNode: (this: TemplateASTContext, newNode: TemplateASTNode) => void
+    removeNode: () => void
+    nodeTransforms: Array<(astNode: TemplateASTNode, context: TemplateASTContext) => (() => void) | void>
+}
+
+const State = {
+    initial: 1,
+    tagOpen: 2,
+    tagOpenName: 3,
+    text: 4,
+    tagEnd: 5,
+    tagEndName: 6,
+}
+
+/**
+ * 是否是字母
+ */
+const isAlpha = (char: string) => {
+    return /[a-zA-Z]/.test(char)
+}
+
+/**
+ * 是否是数字字符
+ */
+const isDigit = (char: string) => {
+    return /[0-9]/.test(char)
+}
+
+/**
+ * 对模板的标记化处理
+ * 例如<p>vue</p>会被标记化为三个token：开始标签token、文本token、结束标签token
+ */
+function tokenize(source: string): Token[] {
+    // 状态机的状态
+    let currentState = State.initial
+
+    // 缓存字符
+    const chars = []
+
+    // 存放生成的token
+    const tokens: Token[] = []
+
+    // 遍历模板字符串的每一个字符
+    for (let i = 0; i < source.length; i++) {
+        const char = source[i]!
+
+        switch (currentState) {
+            case State.initial:
+                if (char === '<') {
+                    currentState = State.tagOpen
+                } else if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                    currentState = State.text
+                }
+                break
+            case State.tagOpen:
+                if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                    currentState = State.tagOpenName
+                } else if (char === '/') {
+                    currentState = State.tagEnd
+                }
+                break
+            case State.tagOpenName:
+                if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                } else if (char === '>') {
+                    const tagName = chars.join('')
+                    tokens.push({
+                        type: 'tagOpen',
+                        name: tagName,
+                    })
+                    chars.length = 0
+                    currentState = State.initial
+                }
+                break
+            case State.text:
+                if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                } else if (char === '<') {
+                    const textContent = chars.join('')
+                    tokens.push({
+                        type: 'text',
+                        content: textContent,
+                    })
+                    chars.length = 0
+                    currentState = State.tagOpen
+                }
+                break
+            case State.tagEnd:
+                if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                    currentState = State.tagEndName
+                }
+                break
+            case State.tagEndName:
+                if (isAlpha(char) || isDigit(char)) {
+                    chars.push(char)
+                } else if (char === '>') {
+                    const tagName = chars.join('')
+                    tokens.push({
+                        type: 'tagEnd',
+                        name: tagName,
+                    })
+                    chars.length = 0
+                    currentState = State.initial
+                }
+                break
+        }
+    }
+
+    return tokens
+
+}
+
+/**
+ * 工具方法，打印AST树
+ */
+function dump(ast: TemplateASTNode | null, indent = 0) {
+
+    if (!ast) {
+        console.log(`${'-'.repeat(indent)}null: null`)
+        return
+    }
+    const desc = ast.type === 'Root' ? 'Root' : `${'-'.repeat(indent)}${ast.type}: ${ast.tag || ast.content}`
+    console.log(desc);
+    if (ast.children) {
+        ast.children.forEach(child => dump(child, indent + 2))
+    }
+
+}
+
+/**
+ * 构建模板AST树
+ */
+function templateAST(tokens: Token[]) {
+
+
+
+    const ast: TemplateASTNode = {
+        type: 'Root',
+        children: [],
+    }
+
+    /**
+     * 节点栈
+     */
+    const elementStack = [ast]
+
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i]!
+        switch (token.type) {
+            case 'tagOpen':
+                const elementNode: TemplateASTNode = {
+                    type: 'Element',
+                    tag: token.name,
+                    children: [],
+                }
+                elementStack.push(elementNode)
+                break
+            case 'text':
+                const textNode: TemplateASTNode = {
+                    type: 'Text',
+                    content: token.content,
+                }
+                const parentElement = elementStack[elementStack.length - 1]!
+                parentElement.children!.push(textNode)
+                break
+            case 'tagEnd':
+                const node = elementStack[elementStack.length - 1]!
+                if (node.type === 'Element' && node.tag === token.name) {
+                    elementStack.pop()
+                    const parent = elementStack[elementStack.length - 1]!
+                    parent.children!.push(node)
+                }
+                else {
+                    // 匹配不到开始标签，说明模板有误
+                    throw new Error(`标签不匹配: </${token.name}>`)
+                }
+                break
+        }
+    }
+    return ast
+
+}
+
+
+/**
+ * 解析模板字符串，生成抽象语法树
+ */
+function parse(source: string) {
+    const tokens = tokenize(source)
+    return templateAST(tokens)
+}
+
+
+/**
+ * 转换节点
+ * 其转换函数nodeTransforms遵循类似洋葱模型的执行机制
+ * 其分为节点进入和退出，类似koa请求的request和response
+ */
+function traverseNode(templateASTNode: TemplateASTNode, context: TemplateASTContext) {
+
+    const ast = templateASTNode
+
+    const nodeTransforms = context.nodeTransforms
+
+    const exitFns: (() => void)[] = []
+
+
+    context.currentNode = ast
+    /**
+     * 调用节点转换函数，进行节点转换
+     */
+    for (let i = 0; i < nodeTransforms.length; i += 1) {
+        const transform = nodeTransforms[i]!
+        const callback = transform(ast, context)
+        if (context.currentNode === null) {
+            // 说明触发了节点删除，直接返回
+            return
+        }
+        if (callback) {
+            exitFns.unshift(callback)
+        }
+    }
+
+    if (Array.isArray(ast.children)) {
+        ast.children.forEach((node, index) => {
+            if (!node) {
+                return
+            }
+            context.parent = ast
+            context.childIndex = index
+
+            traverseNode(node, context)
+        })
+
+    }
+
+    for (let i = 0; i < exitFns.length; i += 1) {
+        exitFns[i]!()
+        if (context.currentNode === null) {
+            // 说明触发了节点删除，直接返回
+            return
+        }
+    }
+
+
+}
+
+/**
+ * 自己定义的js AST结构
+ * 参考：<div><p>Vue</p><p>Template</p></div>
+ * function render() {
+ *   return h('div', [
+ *     h('p', 'Vue'),
+ *     h('p', 'Template')
+ *   ])
+ * }
+ */
+
+/**
+ * 标识符
+ */
+type IdentifierNode = {
+    type: 'Identifier',
+    name: string,
+}
+
+/**
+ * 返回语句
+ */
+type ReturnStatement = {
+    type: 'ReturnStatement',
+    return: any
+}
+
+/**
+ * 函数声明的AST（不是调用）
+ */
+type FunctionDeclNode = {
+    type: 'FunctionDecl'
+    id: IdentifierNode
+    // 应该是一个参数名称
+    params: IdentifierNode[]
+    body: any[]
+}
+
+/**
+ * 函数调用
+ */
+type CallExpression = {
+    type: 'FunctionCall'
+    callee: IdentifierNode
+    arguments: any[]
+}
+
+/**
+ * 文本字面量
+ */
+type StringLiteral = {
+    type: 'StringLiteral'
+    value: string
+}
+
+/**
+ * 数组字面量
+ */
+type ArrayLiteral = {
+    type: 'ArrayLiteral'
+    elements: any[]
+}
+
+/**
+ * js AST
+ * 这里暂时定义为函数声明节点
+ */
+type JsAST = FunctionDeclNode | ArrayLiteral | CallExpression | StringLiteral | IdentifierNode | ReturnStatement
+
+function createIdentifier(name: string): IdentifierNode {
+    return {
+        type: 'Identifier',
+        name,
+    }
+}
+function createStringLiteral(value: string): StringLiteral {
+    return {
+        type: 'StringLiteral',
+        value,
+    }
+}
+function createArrayLiteral(elements: any[]): ArrayLiteral {
+    return {
+        type: 'ArrayLiteral',
+        elements,
+    }
+}
+
+function createCallExpression(callee: IdentifierNode, args: any[]): CallExpression {
+    return {
+        type: 'FunctionCall',
+        callee,
+        arguments: args,
+    }
+}
+
+
+/**
+ * 转换模板Text节点的AST为js AST节点
+ * 处理Text节点
+ */
+function transformTextNodeToJsAST(astNode: TemplateASTNode) {
+
+    if (astNode.type === 'Text') {
+        // 文本节点，转换为字符串字面量
+        astNode.jsNode = createStringLiteral(astNode.content!)
+    }
+
+
+}
+
+function transformElementNodeToJsAST(astNode: TemplateASTNode) {
+
+    if (astNode.type === 'Element') {
+        return function () {
+            // 元素节点，转换为h函数调用
+            const tagNameIdentifier = createStringLiteral(astNode.tag!)
+
+            const isTextChildren = astNode.children && astNode.children.length === 1 && astNode.children[0]!.type === 'Text'
+
+            const childrenJSNodes: any[] = []
+            if (!isTextChildren) {
+                if (Array.isArray(astNode.children)) {
+                    astNode.children.forEach(child => {
+                        if (!child) {
+                            return
+                        }
+                        childrenJSNodes.push(child.jsNode!)
+                    })
+                }
+            }
+
+            astNode.jsNode = createCallExpression(createIdentifier('h'), [
+                tagNameIdentifier,
+                isTextChildren ? astNode.children![0]!.jsNode : createArrayLiteral(childrenJSNodes)
+            ])
+        }
+    }
+}
+
+/**
+ * 处理Root根节点，将其转换为render函数声明
+ */
+function transformRootNodeToJsAST(astNode: TemplateASTNode) {
+    if (astNode.type === 'Root') {
+        return function () {
+            /**
+             * 处理根节点，转换为一个render函数定义
+             * 暂时根节点只有一个子节点
+             */
+            astNode.jsNode = {
+                type: 'FunctionDecl',
+                id: createIdentifier('render'),
+                params: [],
+                body: [
+                    {
+                        type: 'ReturnStatement',
+                        return: astNode.children && astNode.children[0] ? astNode.children[0]!.jsNode : null,
+                    }
+                ],
+            }
+        }
+    }
+}
+
+
+/**
+ * 转换模板抽象语法树，js抽象语法树（js AST）
+ */
+function transform(templateAST: TemplateASTNode) {
+
+    const context: TemplateASTContext = {
+        currentNode: templateAST,
+        childIndex: 0,
+        parent: null,
+        replaceNode(newNode: TemplateASTNode) {
+            // 替换context中当前的节点为新节点
+            const parent = context.parent!
+            const index = context.childIndex
+            parent.children![index] = newNode
+            context.currentNode = newNode
+        },
+        removeNode() {
+            // 删除当前的节点
+            const parent = context.parent!
+            const index = context.childIndex
+            parent.children![index] = null
+            context.currentNode = null
+        },
+        nodeTransforms: [
+            // 测试的转换函数
+            // function transformTextContext(astNode: TemplateASTNode, context: TemplateASTContext) {
+            //     if (astNode.type === 'Text') {
+            //         astNode.content = 'nodeTransforms：' + astNode.content
+            //         console.log('transformTextContext', '进入');
+            //         return () => {
+            //             console.log('transformTextContext', '退出');
+            //         }
+            //     }
+            // },
+            // function transformText(astNode: TemplateASTNode, context: TemplateASTContext) {
+            //     if (astNode.type === 'Text') {
+            //         context.replaceNode({
+            //             type: 'Element',
+            //             tag: 'div',
+            //         })
+            //         console.log('transformText', '进入');
+            //         return () => {
+            //             console.log('transformText', '退出');
+            //         }
+            //     }
+            // },
+            // function removeH3(astNode: TemplateASTNode, context: TemplateASTContext) {
+            //     if (astNode.type === 'Element' && astNode.tag === 'h3') {
+            //         context.removeNode()
+            //         console.log('removeH3', '进入');
+            //         return () => {
+            //             console.log('removeH3', '退出');
+            //         }
+            //     }
+            // },
+            transformTextNodeToJsAST,
+            transformElementNodeToJsAST,
+            transformRootNodeToJsAST,
+        ],
+    }
+
+    traverseNode(templateAST, context)
+
+
+
+    return templateAST
+
+
+}
+
+type generateContext = {
+    code: string
+    // 缩进
+    currentIndent: number
+    // 添加到code
+    push: (str: string) => void
+    // 换行并基于缩进添加空格
+    newLine: () => void
+    // 添加缩进
+    indent: () => void
+    // 退回缩进
+    deIndent: () => void
+}
+
+function genNodeList(nodeList: JsAST[], context: generateContext) {
+    const { push } = context
+    nodeList.forEach((node, index) => {
+        genNode(node, context)
+        if (index < nodeList.length - 1) {
+            push(', ')
+        }
+    })
+}
+
+function generateFunctionDecl(jsAST: FunctionDeclNode, context: generateContext) {
+    const { push, newLine, indent, deIndent } = context
+
+    // 函数声明
+    const funcName = jsAST.id.name
+    push(`function ${funcName} (`)
+    // 参数
+    genNodeList(jsAST.params, context)
+    push(') {')
+    indent()
+    // 函数体
+    jsAST.body.forEach(statement => {
+        newLine()
+        genNode(statement, context)
+    })
+    deIndent()
+    if (jsAST.body.length) {
+        newLine()
+    }
+    push('}')
+
+}
+
+function generateFunctionCall(jsAST: CallExpression, context: generateContext) {
+    const { push } = context
+    // 函数调用
+    const calleeName = jsAST.callee.name
+    push(`${calleeName}(`)
+    genNodeList(jsAST.arguments, context)
+    push(')')
+}
+function generateStringLiteral(jsAST: StringLiteral, context: generateContext) {
+    const { push } = context
+    push(`'${jsAST.value}'`)
+}
+function generateIdentifier(jsAST: IdentifierNode, context: generateContext) {
+    const { push } = context
+    push(jsAST.name)
+}
+function generateArrayLiteral(jsAST: ArrayLiteral, context: generateContext) {
+    const { push, newLine, indent, deIndent } = context
+
+    push('[')
+    indent()
+    jsAST.elements.forEach((element, index) => {
+        newLine()
+        genNode(element, context)
+        if (index < jsAST.elements.length - 1) {
+            push(',')
+        }
+    })
+    deIndent()
+    if (jsAST.elements.length) {
+        newLine()
+    }
+    push(']')
+}
+
+function generateReturnStatement(jsAST: ReturnStatement, context: generateContext) {
+    const { push } = context
+    push('return ')
+    genNode(jsAST.return, context)
+    push(';')
+}
+
+function genNode(jsAST: JsAST, context: generateContext) {
+    const type = jsAST.type
+    switch (type) {
+        case 'FunctionDecl':
+            generateFunctionDecl(jsAST, context)
+            break;
+        case 'StringLiteral':
+            generateStringLiteral(jsAST, context)
+            break;
+        case 'Identifier':
+            generateIdentifier(jsAST, context)
+            break;
+        case 'ArrayLiteral':
+            generateArrayLiteral(jsAST, context)
+            break;
+        case 'FunctionCall':
+            generateFunctionCall(jsAST, context)
+            break;
+        case 'ReturnStatement':
+            generateReturnStatement(jsAST, context)
+            break;
+    }
+}
+
+
+/**
+ * 转换js AST到js代码字符串（即渲染函数代码）
+ */
+function generate(jsAST: JsAST): string {
+
+    const context: generateContext = {
+        code: '',
+        currentIndent: 0,
+        push(str: string) {
+            context.code += str
+        },
+        newLine() {
+            context.code += '\n' + '  '.repeat(context.currentIndent)
+        },
+        indent() {
+            context.currentIndent = context.currentIndent + 1
+        },
+        deIndent() {
+            context.currentIndent = context.currentIndent < 1 ? context.currentIndent : context.currentIndent - 1
+        },
+    }
+    genNode(jsAST, context)
+    return context.code
+
+}
+
+
+/**
+ * 编译器函数
+ */
+function compile(template: string) {
+    // 1.解析模板字符串，生成抽象语法树
+    const templateAST = parse(template)
+
+    // 2.转换模板抽象语法树，生成js抽象语法树
+    const jsAST = transform(templateAST)
+
+    // 3.生成渲染函数代码
+    return generate(jsAST.jsNode!)
+
+}
+
+// ----------------分割----------------
+
+/**
+ * 测试tokenize函数
+ */
+
+const template = `<div><h3>thisH3</h3><p>Vue</p><p>Template</p></div>`
+
+const tokens = tokenize(template)
+console.log('tokens', tokens);
+
+const ast: TemplateASTNode = templateAST(tokens)
+
+console.log('ast', ast)
+dump(ast)
+
+const transformedAST = transform(ast)
+
+dump(transformedAST)
+
+console.log('transformedAST', transformedAST.jsNode)
+
+const generatedCode = generate(transformedAST.jsNode!)
+
+console.log('generatedCode')
+console.log(generatedCode)
+
+console.log('compile', compile(template))
+
