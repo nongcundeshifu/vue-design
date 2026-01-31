@@ -24,7 +24,8 @@ import App from './App.vue'
 
 // import './design/responsiveObjects/responsive-object-6.ts'
 
-import './design/compiler/compiler-1.ts'
+// import './design/compiler/compiler-1.ts'
+import './design/compiler/compiler-2.ts'
 
 createApp(App).mount('#app')
 
