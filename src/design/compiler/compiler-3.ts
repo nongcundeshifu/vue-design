@@ -1169,9 +1169,22 @@ function generateExpression(jsAST: Expression, context: generateContext) {
     const { push } = context
     push(jsAST.value)
 }
+/**
+ * 处理字符串中带有换行等特殊字符的问题，先转义再拼接
+ */
+function escapeJsString(str: string) {
+    return str
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, '\\\'')
+        .replace(/"/g, '\\"')
+        .replace(/`/g, '\\`') // 转义反引号（适配模板字符串包裹）
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t');
+}
 function generateStringLiteral(jsAST: StringLiteral, context: generateContext) {
     const { push } = context
-    push(`'${jsAST.value}'`)
+    push(`'${escapeJsString(jsAST.value)}'`)
 }
 function generateIdentifier(jsAST: IdentifierNode, context: generateContext) {
     const { push } = context
@@ -1358,7 +1371,7 @@ function dump(ast: TemplateASTNode | null, indent = 0) {
 const template = `<div v-bind:data="(1 + 2).toString()" v-highlight v-show="showList">
     this is div a&ltccbbb a&lt;ccbbb a&ltcc;bbb a&lx;bbb
     <h3 size="16 + 1" @click="name" disabled>thisH3 {{ (1 + 2).toString() }}</h3>
-    <textarea> this is textarea,
+    <textarea> 'this' is "textarea",
     name is {{ name }} data </textarea>
     <!-- this is comment -->
     <p>Vue</p>
