@@ -2,7 +2,10 @@
 import { ref, watchEffect, getCurrentInstance } from 'vue'
 import Item from "./Item.vue";
 
-console.log(getCurrentInstance())
+console.log(ref)
+
+const currentInstance = getCurrentInstance()
+console.log(currentInstance)
 
 const props = defineProps<{ msg: string, onUpdate: Function }>()
 // const emit = defineEmits([])
@@ -25,6 +28,11 @@ const currentIndex = ref(0)
 
 const name = ref('zhou-1')
 
+const show = ref(true)
+function switchShow() {
+    show.value = !show.value
+    console.log(currentInstance)
+}
 
 </script>
 
@@ -33,11 +41,31 @@ const name = ref('zhou-1')
   <div class="hello-world">
       <h1>{{ msg }}</h1>
       <h1>{{ Math.random() }}</h1>
+      <button @click="switchShow">切换show</button>
 
+      <div v-for="item in list" :key="item">
+          <p>{{item}}</p>
+      </div>
 
-<!--      <Teleport to="body">-->
-<!--          <div>我是body内容</div>-->
-<!--      </Teleport>-->
+<!--      <div>-->
+<!--          <section v-if="show">-->
+<!--              <p>{{name}}</p>-->
+<!--          </section>-->
+<!--          <div v-else>-->
+<!--              <p>{{name}}</p>-->
+<!--          </div>-->
+<!--      </div>-->
+
+<!--      <div>-->
+<!--          <section v-if="show">-->
+<!--              <p>{{name}}</p>-->
+<!--          </section>-->
+<!--          <section v-else>-->
+<!--              <div>-->
+<!--                  <p>{{name}}</p>-->
+<!--              </div>-->
+<!--          </section>-->
+<!--      </div>-->
 
   </div>
 

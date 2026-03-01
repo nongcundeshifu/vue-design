@@ -559,12 +559,7 @@ function parseChildren(context: ParseContext, ancestors: any[]): TemplateASTNode
      */
     while (whileCount.count && !isEnd(context, ancestors)) {
 
-        /**
-         * 普通模式下，清除空白内容
-         */
-        if (mode === TextMode.Data) {
-            advanceSpaces()
-        }
+
 
         let node: TemplateASTNode | undefined
         /**
@@ -599,7 +594,12 @@ function parseChildren(context: ParseContext, ancestors: any[]): TemplateASTNode
             node = parseText(context, ancestors)
 
         }
-
+        /**
+         * 普通模式下，清除空白内容
+         */
+        if (mode === TextMode.Data) {
+            advanceSpaces()
+        }
         nodes.push(node)
 
 
@@ -1172,7 +1172,7 @@ function generateExpression(jsAST: Expression, context: generateContext) {
 /**
  * 处理字符串中带有换行等特殊字符的问题，先转义再拼接
  */
-function escapeJsString(str: string) {
+export function escapeJsString(str: string) {
     return str
         .replace(/\\/g, '\\\\')
         .replace(/'/g, '\\\'')
@@ -1300,7 +1300,7 @@ function generate(jsAST: JsAST): string {
 /**
  * 编译器函数
  */
-function compile(template: string) {
+export function compile(template: string) {
     // 1.解析模板字符串，生成抽象语法树
     const templateAST = parse(template)
 

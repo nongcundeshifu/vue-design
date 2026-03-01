@@ -1,0 +1,25 @@
+
+<script>
+
+const showList = true
+
+const clickHandle = function () {
+    console.log('clickHandle')
+}
+
+const name = 'zhou-1'
+
+</script>
+
+<template>
+    <div v-bind:data="(1 + 2).toString()">
+        this is div a&ltccbbb a&lt;ccbbb a&ltcc;bbb a&lx;bbb
+        <h3 size="16 + 1" @click="clickHandle" disabled>thisH3 {{ (1 + 2).toString() }}</h3>
+        <textarea> 'this' is "textarea",
+    name is {{ name }} data </textarea>
+        <!-- this is comment -->
+        <p>Vue</p>
+        <img src="https://www.baidu.com" alt="baidu" />
+
+    </div>
+</template>

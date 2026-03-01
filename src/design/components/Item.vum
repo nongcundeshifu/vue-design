@@ -1,0 +1,26 @@
+<template>
+    <div style="border: 1px solid forestgreen;">
+        <h3>我是Item组件 - <span>title</span>: {{title}} - {{ Math.random() }} </h3>
+        <div><button @click="update">count: {{count}}</button></div>
+    </div>
+</template>
+
+<script>
+import {ref} from "../responsiveObjects/responsive-object-6.ts";
+
+defineProps({
+    title: String,
+})
+
+const emit = defineEmits(['update'])
+
+const count = ref(0)
+
+const update = () => {
+    console.log('Item 组件点击了')
+    count.value++
+    emit('update')
+}
+
+</script>
+

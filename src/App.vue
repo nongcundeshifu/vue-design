@@ -3,6 +3,10 @@ import HelloWorld from './components/HelloWorld.vue'
 import Renderer1 from "./components/Renderer-1.vue";
 import {ref} from "vue";
 import Test from "./components/Test.vue";
+import RendererTest from "./components/RendererTest.vue";
+
+
+
 
 const text = ref('hello world')
 
@@ -43,7 +47,8 @@ const showHello = ref(true);
     <input
         :value="text"
         @input="event => text = event.target.value">
-    <Renderer1 />
+<!--    <Renderer1 />-->
+    <RendererTest />
 </template>
 
 <style scoped>

@@ -1,0 +1,69 @@
+<script setup>
+import { ref } from '../responsiveObjects/responsive-object-6.ts'
+import { getCurrentInstance } from '../renderer/renderer-9.ts'
+import Item from './Item.vum'
+import Test from './Test.vum'
+
+import * as vueFrame from 'vue'
+import { ref as vueRef } from 'vue'
+
+const props = defineProps({
+    title: String
+})
+const emit = defineEmits(['change'])
+
+const count = ref(0)
+
+const add = () => {
+    console.log('add', count.value)
+    count.value++
+}
+
+function test() {
+    console.log('test function')
+}
+
+const currentInstance = getCurrentInstance()
+
+console.log('currentInstance', currentInstance)
+
+const methods = {
+    addCount: add,
+}
+
+let name = 'zhou'
+
+const list = ref([
+    { id: 1, name: 'item-1' },
+    { id: 2, name: 'item-2' },
+    { id: 3, name: 'item-3' },
+])
+
+</script>
+
+<template>
+
+    <div class="hello-world">
+        <h3>hello world vum Component</h3>
+        <button @click="add">count: {{count}}</button>
+        <button @click="methods.addCount">count: {{count}}</button>
+        <button @click="add()">count: {{count}}</button>
+        <button @click="count += 1">count: {{count}}</button>
+        <button @click="() => {
+            count += 1
+            console.log('箭头函数count', count)
+        }">count: {{count}}</button>
+        <div v-for="item in list" :key="item.id">
+            <p>name: {{item.name + name}}</p>
+        </div>
+        <Item title="item-1" @update="count += 1" />
+        <div v-if="count === 0">我是if的div</div>
+        <div v-else-if="count === 1">我是else-if的div</div>
+        <div v-else>我是else的div</div>
+        <div v-if="count === 0">我是单独的v-if的div</div>
+        <Test />
+    </div>
+
+
+</template>
+

@@ -53,11 +53,11 @@ type VNode = {
 type Container = any
 
 // 文本节点标识
-const Text = Symbol("Text")
+export const Text = Symbol("Text")
 // 注释节点（可以用于v-if等场景的优化）
-const Comment = Symbol("Comment")
+export const Comment = Symbol("Comment")
 // 片段类型的节点，其children必须是VNode数组
-const Fragment = Symbol("Fragment")
+export const Fragment = Symbol("Fragment")
 
 type ElementAPI = {
     createElement: (type: string) => any
@@ -97,7 +97,7 @@ type ProcessInternals = {
 type Component = {
     name: string
     data?: () => any
-    render?: () => VNode
+    render?: (_ctx: any, _cache: any[], $props: any, $setup: any) => VNode
     props?: Record<string, any>
     emit?: Record<string, any>
     /**
@@ -177,7 +177,7 @@ let currentInstance: ComponentInstance | null
 function setCurrentInstance(instance: ComponentInstance | null) {
     currentInstance = instance
 }
-function getCurrentInstance() {
+export function getCurrentInstance() {
     return currentInstance
 }
 
@@ -1088,7 +1088,7 @@ function createRenderer(options: {
                 render = setupResult as () => VNode
             }
             else {
-                setupState = proxyRefs(setupResult)
+                setupState = proxyRefs(setupResult || {})
             }
             // 恢复
             setCurrentInstance(null)
@@ -1138,6 +1138,9 @@ function createRenderer(options: {
             },
         })
 
+        // 缓存
+        const cache: any[] = []
+
         /**
          * 这里应该只是在子组件自身的依赖的响应式数据更新时，才会重新触发该组件的渲染
          * 父组件的更新不会通过这里触发子组件的更新，而是其他地方
@@ -1150,7 +1153,7 @@ function createRenderer(options: {
              * TODO：注意，这里渲染出来的subTree可能和旧的完全不一样（例如两个组件之间的v-if切换渲染），那么旧需要重新获取anchor来确保插入的位置正确
              * 修复例如Transition或者组件的subTree根节点是一个组件，切使用v-if时，会使用到该newAnchor。此时需要卸载旧组件，重新插入新组件
              */
-            const subTree = render!.call(renderContext)
+            const subTree = render!.call(renderContext, renderContext, cache, instance.props, setupState)
             /**
              * TODO：注意，这里仍然有问题，如果它是一个Fragment，那么anchor的获取就不准确了
              */
@@ -1339,7 +1342,7 @@ function createRenderer(options: {
             }
             else {
                 newVNode.el = oldVNode.el
-                elementAPI.setTextElement(newVNode, newVNode.children as string)
+                elementAPI.setTextElement(newVNode.el, newVNode.children as string)
             }
         }
         else if (type === Comment) {
@@ -1590,7 +1593,7 @@ const domElementAPI: ElementAPI = {
 /**
  * 实现自定义的elementAPI
  */
-const renderer = createRenderer({
+export const renderer = createRenderer({
     elementAPI: domElementAPI,
 })
 

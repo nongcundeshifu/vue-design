@@ -1,6 +1,6 @@
 <template>
     <div @click="clickFn!()">
-        {{text}} - {{ Math.random() }}
+        {{text}}-{{ Math.random() }}
     </div>
 </template>
 
