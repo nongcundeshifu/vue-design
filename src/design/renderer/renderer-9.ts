@@ -1284,6 +1284,7 @@ function createRenderer(options: {
 
     /**
      * 卸载节点
+     * TODO：存在一点问题，卸载虚拟dom时，没有递归看是否存在组件和处理其可能存在的指令生命周期。
      */
     function unMount(vNode: VNode) {
         if (vNode) {

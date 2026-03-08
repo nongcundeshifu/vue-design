@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from '../responsiveObjects/responsive-object-6.ts'
 import { getCurrentInstance } from '../renderer/renderer-9.ts'
+// 子组件
 import Item from './Item.vum'
 import Test from './Test.vum'
 

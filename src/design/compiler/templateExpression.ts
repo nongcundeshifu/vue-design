@@ -79,9 +79,9 @@ export function templateExpression(expression: string, options: {
 /**
  * 处理模板中的事件处理器
  * 可能是一个表达式，也可能是一个属性访问符或者标识符
- * 如果是属性访问符或者标识符，则直接替换为属性访问
- * 如果是箭头函数或者普通函数，则需要处理函数体中的表达式，替换其中的标识符为属性访问
- * 其他情况，则包装一个箭头函数，函数体为表达式，并处理其中的标识符为属性访问
+ * - 如果是属性访问符或者标识符，则直接为其添加前缀（$setup或者$props）
+ * - 如果是箭头函数或者普通函数，则需要处理函数体中的表达式，为其中的标识符添加前缀（$setup或者$props）
+ * - 其他情况，则包装一个箭头函数，函数体为表达式，并为其中的标识符添加前缀（$setup或者$props）
  * 额外优化：添加缓存
  */
 export function templateEventHandler(expressionStr: string, bindingMetadata: any, cacheIndex: number): {
@@ -102,7 +102,7 @@ export function templateEventHandler(expressionStr: string, bindingMetadata: any
     if (expressionAST.program.body[0].type === 'ExpressionStatement') {
         const expression = expressionAST.program.body[0].expression
         console.log('templateEventHandler expression.type', expression.type)
-        // 包装一个箭头函数，函数体为表达式，并处理其中的标识符为属性访问
+        // // 如果不是一个箭头函数或者foo、foo.bar这种，则包装一个箭头函数，函数体为表达式
         if (expression.type !== 'ArrowFunctionExpression' && expression.type !== 'Identifier' && expression.type !== 'MemberExpression') {
             expressionAST = recast.parse(`() => ${expressionStr}`)
         }

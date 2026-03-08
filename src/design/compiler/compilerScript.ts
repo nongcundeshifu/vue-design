@@ -247,13 +247,13 @@ export function compilerScript(scriptContent: string, context: {
         exportObjectProperties.push(b.objectProperty(b.identifier('emits'), defineEmitsParams))
     }
     // 定义setup对象
-    const setup = b.variableDeclaration('const', [b.variableDeclarator(b.identifier('__sfc__'), b.objectExpression(exportObjectProperties))])
+    const sfc = b.variableDeclaration('const', [b.variableDeclarator(b.identifier('__sfc__'), b.objectExpression(exportObjectProperties))])
 
 
     // 合并所有部分
     const program = b.program([
         ...importDeclaration,
-        setup,
+        sfc,
     ])
 
 

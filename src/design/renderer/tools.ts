@@ -49,6 +49,7 @@ export function _createTextVNode(data: string) {
 export function _renderList(list: any[], renderItem: (item: any, index: number) => any) {
     return {
         type: Fragment,
+        isLoop: true,
         children: list.map(renderItem),
     }
 }

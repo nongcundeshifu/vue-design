@@ -27,10 +27,10 @@ import App from './App.vue'
 // import './design/compiler/compiler-1.ts'
 // import './design/compiler/compiler-2.ts'
 // import './design/compiler/compiler-3.ts'
-import './design/compiler/compiler-4.ts'
+// import './design/compiler/compiler-4.ts'
 
 
-import './design/compiler/compilerScript.ts'
+// import './design/compiler/compilerScript.ts'
 
 createApp(App).mount('#app')
 

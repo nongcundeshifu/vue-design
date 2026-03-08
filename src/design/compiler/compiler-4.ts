@@ -1289,26 +1289,15 @@ function mergeIfNode(astNode: TemplateASTNode, context: TemplateASTContext) {
             else if (node.elseNode) {
                 return node.jsNode!
             }
-            else {
-                // 返回一个v-if的注释节点
-                return createCallExpression({
-                    type: 'Identifier',
-                    name: '_createCommentVNode',
-                }, [
-                    createStringLiteral('v-if')
-                ])
-            }
 
         }
-        else {
-            // 返回一个v-if的注释节点
-            return  createCallExpression({
-                type: 'Identifier',
-                name: '_createCommentVNode',
-            }, [
-                createStringLiteral('v-if')
-            ])
-        }
+        // 返回一个v-if的注释节点
+        return  createCallExpression({
+            type: 'Identifier',
+            name: '_createCommentVNode',
+        }, [
+            createStringLiteral('v-if')
+        ])
 
     }
 
@@ -1651,7 +1640,7 @@ function generate(jsAST: JsAST): string {
             context.code += str
         },
         newLine() {
-            context.code += '\n' + '  '.repeat(context.currentIndent)
+            context.code += '\n' + '    '.repeat(context.currentIndent)
         },
         indent() {
             context.currentIndent = context.currentIndent + 1
@@ -1742,33 +1731,28 @@ function dump(ast: TemplateASTNode | null, indent = 0) {
  * 测试tokenize函数
  */
 
-const template = `<div v-bind:data="(1 + 2).toString()" v-highlight v-show="showList">
-    this is div a&ltccbbb a&lt;ccbbb a&ltcc;bbb a&lx;bbb
-    <h3 size="16 + 1" @click="clickHandle" disabled>thisH3 {{ (1 + 2).toString() }}</h3>
-    <textarea> 'this' is "textarea",
-    name is {{ name }} data </textarea>
+const template = `<div>
+    <h3 size="16 + 1" @click="clickHandle">thisH3 {{ (1 + 2).toString() }}</h3>
     <!-- this is comment -->
     <p>Vue</p>
-    <img src="https://www.baidu.com" alt="baidu" />
-   
 </div>`
 
 
-// const ast: TemplateASTNode = parse(template)
-//
-// console.log('ast', ast)
-// // dump(ast)
-//
-// const transformedAST = transform(ast)
-//
-// // dump(transformedAST)
-//
-// console.log('transformedAST', transformedAST.jsNode)
-//
-// const generatedCode = generate(transformedAST.jsNode!)
-//
-// console.log('generatedCode')
-// console.log(generatedCode)
+const ast: TemplateASTNode = parse(template)
+
+console.log('ast', ast)
+// dump(ast)
+
+const transformedAST = transform(ast, { name: 'data', clickHandle: 'props'})
+
+// dump(transformedAST)
+
+console.log('transformedAST', transformedAST.jsNode)
+
+const generatedCode = generate(transformedAST.jsNode!)
+
+console.log('generatedCode')
+console.log(generatedCode)
 
 console.log('compile', compile(template, { bindingMetadata: { name: 'data', clickHandle: 'props'} }))
 

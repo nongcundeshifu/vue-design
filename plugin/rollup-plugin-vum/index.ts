@@ -32,10 +32,10 @@ function transformVUM(code: string, name: string) {
     })
 
     return `
-        ${setupResult.code}
-        import { h, _toDisplayString, _createCommentVNode, _createTextVNode, _renderList } from '@/design/renderer/tools.ts'
-        __sfc__.render = ${compileCode}
-        export default __sfc__
+${setupResult.code}
+import { h, _toDisplayString, _createCommentVNode, _createTextVNode, _renderList } from '@/design/renderer/tools.ts'
+__sfc__.render = ${compileCode}
+export default __sfc__
     `
 
 }

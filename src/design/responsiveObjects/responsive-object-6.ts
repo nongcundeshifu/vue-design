@@ -1120,7 +1120,7 @@ export function watch(source: any, fn: EffectFn, options?: {
      * 响应式系统重副作用函数的调度器函数，用来调度副作用函数的执行
      */
     function queueScheduler() {
-        queueTask.add(effectFn)
+        queueTask.add(syncScheduler)
     }
 
     if (options.flush === 'sync') {
